@@ -7,7 +7,7 @@
 Inherent trains a small on-device model that decides two things in a single
 forward pass over raw audio: is this speech meant for the assistant, and what
 kind of request is it (add to a list, search for something, set a timer, look
-up a photo, etc.).
+up a photo, etc.)
 
 The usual way to build this is two passes — first a speech-to-text model to
 get a transcript, then a text classifier or LLM to figure out the intent.
