@@ -1,0 +1,130 @@
+{
+  "version": "0.1.0",
+  "backend": "litert",
+  "artifact_format": "tflite",
+  "training_hash": "nogit:8feff1c5ce2168c2",
+  "input_tensor": "mel_spectrogram",
+  "output_tensor": "intent_output",
+  "head_order": [
+    "isInteresting",
+    "hasAddToListIntent",
+    "hasTermSearchQuery",
+    "hasPhotoQuery",
+    "hasCalendarEvent",
+    "hasCreateDocIntent",
+    "hasPersonContext",
+    "hasEventContext",
+    "hasDeepResearchIntent",
+    "hasInsightIntent",
+    "hasBrowsingAgentIntent",
+    "hasCallingAgentIntent",
+    "hasStartTimerIntent"
+  ],
+  "threshold_keys_in_order": [
+    "is_interesting",
+    "has_add_to_list_intent",
+    "has_term_search_query",
+    "has_photo_query",
+    "has_calendar_event",
+    "has_create_doc_intent",
+    "has_person_context",
+    "has_event_context",
+    "has_deep_research_intent",
+    "has_insight_intent",
+    "has_browsing_agent_intent",
+    "has_calling_agent_intent",
+    "has_start_timer_intent"
+  ],
+  "default_thresholds": {
+    "is_interesting": 0.57,
+    "has_add_to_list_intent": 0.65,
+    "has_term_search_query": 0.9,
+    "has_photo_query": 0.9,
+    "has_calendar_event": 0.9,
+    "has_create_doc_intent": 0.9,
+    "has_person_context": 0.56,
+    "has_event_context": 0.74,
+    "has_deep_research_intent": 0.9,
+    "has_insight_intent": 0.9,
+    "has_browsing_agent_intent": 0.9,
+    "has_calling_agent_intent": 0.9,
+    "has_start_timer_intent": 0.9
+  },
+  "artifact_size_bytes": 10554256,
+  "reports": {
+    "onnx_parity": "artifacts/model-groups/ec2-person-event-supertonic/export/litert/reports/onnx_parity.json",
+    "delegate_cpu": "artifacts/model-groups/ec2-person-event-supertonic/export/litert/delegates/cpu.json"
+  },
+  "config": {
+    "model": {
+      "backbone": "small_conformer",
+      "num_heads": 13,
+      "hidden_size": 256,
+      "num_layers": 6,
+      "num_attention_heads": 4,
+      "conv_kernel_size": 31,
+      "mel_bins": 128,
+      "max_frames": 3000
+    },
+    "training": {
+      "batch_size": 8,
+      "learning_rate": 0.0001,
+      "weight_decay": 0.01,
+      "warmup_steps": 500,
+      "max_steps": 40000,
+      "eval_every_steps": 2000,
+      "save_every_steps": 2000,
+      "loss": "focal_bce",
+      "focal_gamma": 2.0,
+      "class_weights": "balanced",
+      "sampler": "label_balanced",
+      "padding": "dynamic",
+      "train_manifest": "data/quality_train_manifest.csv",
+      "eval_manifest": "data/quality_eval_manifest.csv",
+      "num_workers": 0,
+      "device": "cuda",
+      "seed": 1337
+    },
+    "export": {
+      "backend": "all",
+      "delegates": [
+        "cpu",
+        "gpu",
+        "tpu"
+      ],
+      "quantization": "int8",
+      "representative_dataset_size": 500,
+      "target_size_mb": 50,
+      "output_path": "artifacts/quality/inherent.tflite",
+      "metadata_path": "artifacts/quality/inherent.metadata.json",
+      "onnx_path": "artifacts/quality/inherent.onnx",
+      "onnx_metadata_path": "artifacts/quality/inherent.onnx.metadata.json",
+      "mlx_dir": "artifacts/quality/mlx",
+      "litertlm_path": "artifacts/quality/inherent.litertlm",
+      "onnx_opset": 17,
+      "onnx_sample_frames": 50,
+      "onnx_static_frames": 3000,
+      "strict_tensor_names": false,
+      "parity_atol": 0.0001
+    }
+  },
+  "delegates": [
+    "cpu"
+  ],
+  "tflite_size_bytes": 10554256,
+  "tflite_io": {
+    "input_name": "serving_default_mel_spectrogram:0",
+    "input_shape": [
+      1,
+      3000,
+      128
+    ],
+    "input_dtype": "float32",
+    "output_name": "StatefulPartitionedCall:0",
+    "output_shape": [
+      1,
+      13
+    ],
+    "output_dtype": "float32"
+  }
+}

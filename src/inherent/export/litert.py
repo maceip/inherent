@@ -348,8 +348,9 @@ def _delegate_report(delegate: str, artifact: Path, cfg: Config) -> dict:
     if delegate in {"tpu", "google_tensor"}:
         status = "skipped"
         reason = (
-            "Google Tensor TPU validation requires Tensor ML SDK / Pixel device profiling; "
-            "this fixed-shape standard-op TFLite is the input artifact"
+            "Google Tensor EdgeTPU validation uses the Google Tensor SDK AOT flow "
+            "(see docs/google-tensor-sdk.md; notebook and litert_plugin_compiler.tar.gz in ~/Downloads); "
+            "this fixed-shape standard-op TFLite is the compile input"
         )
         if cfg.export.onnx_static_frames is None:
             reason = "TPU delegate requires export.onnx_static_frames to be set"

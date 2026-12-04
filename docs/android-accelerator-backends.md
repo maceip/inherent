@@ -14,76 +14,56 @@ That artifact is the source for every Android backend. The recovered
 not the public deployment path for Inherent because it is already a compiled
 Pixel/DarwiNN custom-op artifact.
 
-## Runtime Tree
+## Google Tensor SDK (Pixel AOT)
 
-1. CPU baseline: always ship and always validate first.
-   - Use LiteRT/TFLite Interpreter or LiteRT `CompiledModel` CPU.
-   - This is the correctness fallback for every Android device.
+For Pixel EdgeTPU compiles and Play On-Device AI (PODAI) delivery, use the
+**Google Tensor SDK** workflow documented in `docs/google-tensor-sdk.md`.
 
-2. Generic NPU: use LiteRT `CompiledModel`.
-   - Request `kLiteRtHwAcceleratorNpu`.
-   - Enable compiler cache in the app's writable files directory.
-   - Validate JIT compilation on physical devices before attempting AOT.
-   - Supported public setup paths are Qualcomm AI Engine Direct, MediaTek
-     NeuroPilot, Intel OpenVINO, and experimental Google Tensor.
+Local copies (not in git):
 
-3. Pixel / Google Tensor TPU: use Tensor ML SDK access first.
-   - Treat `tpu` as a Google Tensor target, not as the recovered DarwiNN service.
-   - Use the SDK to check op support, estimate TPU latency, and profile CPU vs
-     TPU on the Pixel.
-   - If the SDK route accepts the model, wire it under the same Android
-     `CompiledModel` runtime surface and keep CPU fallback.
+- `~/Downloads/LiteRT NPU AOT compilation for Google Tensor.ipynb`
+- `~/Downloads/litert_plugin_compiler.tar.gz` → `GOOGLE_TENSOR_SDK_BETA`
 
-4. GPU fallback: useful where NPU is absent or rejects the model.
-   - Use LiteRT GPU where available.
-   - Do not make GPU a release blocker; it is a middle tier between NPU and CPU.
-   - Keep `float16` and `float32` TFLite exports available as
-     quality-preserving fallbacks when INT8 calibration drifts.
+Flow: export `inherent.tflite` → `ai_edge_litert.aot.aot_compile` → per-SoC
+`.tflite` files and optional AI Pack → Android/PODAI integration.
 
-## Export Delegates
+## Runtime tree
 
-`export.delegates` accepts:
+1. **CPU baseline** — LiteRT/TFLite Interpreter or `CompiledModel` CPU. Always
+   ship and validate first.
 
-- `cpu`
-- `gpu`
-- `npu`
-- `tpu`
-- `qualcomm`
-- `mediatek`
-- `intel`
-- `google_tensor`
-- `all`
+2. **Generic NPU** — LiteRT `CompiledModel` with `kLiteRtHwAcceleratorNpu`,
+   compiler cache under app files dir, JIT on device before AOT. Vendors:
+   Qualcomm, MediaTek, Intel OpenVINO, experimental Google Tensor.
 
-The named NPU targets are packaging and validation intent. They all resolve to
-the LiteRT NPU backend class at runtime, but keeping the names in metadata makes
-CI and device reports explicit.
+3. **Pixel / Google Tensor EdgeTPU** — Tensor ML SDK + AOT artifacts from the
+   notebook above; treat `tpu` / `google_tensor` as this path, not recovered
+   DarwiNN. Keep CPU fallback from `*_fallback.tflite`.
 
-## Build Order
+4. **GPU** — middle tier when NPU is missing or rejects the graph. Not a release
+   blocker.
 
-1. Keep the fixed-shape TFLite contract passing in Python export tests.
-2. Keep the fixture-quality check green on the exported TFLite, not only the
-   PyTorch checkpoint. The fixture config must use `training.padding:
-   runtime_static`; otherwise checkpoint quality can look good while the Android
-   artifact regresses because the export has no runtime padding mask.
-   When checkpoint and TFLite quality disagree, run `inherent-parity` before
-   retraining so padding drift and TFLite quantization drift are visible
-   separately.
-3. Add Android `CompiledModel` backend in the app with priority:
-   `google_tensor`/`npu` -> `gpu` -> `cpu`.
-4. Run JIT device smoke on Pixel and Xiaomi:
-   - model loads
-   - first inference succeeds
-   - repeated inference uses cache
-   - output shape and finite scores match CPU within a calibrated tolerance
-5. Run AOT only on a Linux x86_64 AVX host or CI runner. Apple Silicon emulation
-   is not a valid AOT compiler environment for the current vendor binaries.
-6. Store compiled artifacts outside git unless the model storage policy changes.
+## Export delegates
 
-## Current Official References
+`export.delegates`: `cpu`, `gpu`, `npu`, `tpu`, `qualcomm`, `mediatek`, `intel`,
+`google_tensor`, `all`. Named NPU targets are packaging/CI intent; runtime class
+is LiteRT NPU unless noted for Tensor EdgeTPU.
 
-- LiteRT Android overview: https://ai.google.dev/edge/litert/android
-- LiteRT NPU overview: https://ai.google.dev/edge/litert/next/npu
-- Google Tensor ML SDK experimental access: https://ai.google.dev/edge/litert/next/tensor_ml_sdk
-- Qualcomm NPU setup: https://ai.google.dev/edge/litert/next/qualcomm
-- MediaTek NPU setup: https://ai.google.dev/edge/litert/next/mediatek
-- Intel NPU setup: https://ai.google.dev/edge/litert/next/intel
+## Build order
+
+1. Fixed-shape TFLite contract green in Python export tests.
+2. `inherent.eval.fixture_quality` on exported TFLite with `training.padding:
+   runtime_static`. On mismatch, run `inherent-parity` before retraining.
+3. App `CompiledModel` priority: `google_tensor` / `npu` → `gpu` → `cpu`.
+4. JIT smoke on Pixel and a non-Pixel device (load, first inference, cache, shape).
+5. **AOT** on Linux x86_64 AVX only — not Apple Silicon hosts.
+6. Store compiled artifacts outside git unless storage policy changes.
+
+## References
+
+- `docs/google-tensor-sdk.md` — notebook, tarball, APIs, Inherent wiring
+- [LiteRT Android](https://ai.google.dev/edge/litert/android)
+- [LiteRT NPU](https://ai.google.dev/edge/litert/next/npu)
+- [Tensor ML SDK](https://ai.google.dev/edge/litert/next/tensor_ml_sdk)
+- [Qualcomm](https://ai.google.dev/edge/litert/next/qualcomm) · [MediaTek](https://ai.google.dev/edge/litert/next/mediatek) · [Intel](https://ai.google.dev/edge/litert/next/intel)
+- [Play on-device AI](https://developer.android.com/google/play/on-device-ai)

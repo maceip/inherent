@@ -31,10 +31,8 @@
             </div>
 
             <div class="record-toolbar" aria-label="Microphone controls">
-              <button id="startRecording" type="button" disabled>Record</button>
-              <button id="stopRecording" type="button" class="danger" disabled>Stop</button>
-              <span id="runtimeBadge" class="badge">Model: loading</span>
-              <span id="recordingBadge" class="badge">Mic: idle</span>
+              <button id="startRecording" type="button" disabled>Mic on</button>
+              <button id="stopRecording" type="button" class="danger" hidden disabled>Stop</button>
             </div>
 
             <div class="mic-telemetry">
@@ -58,6 +56,7 @@
                   <span id="modelStatus">Loading bundled model...</span>
                 </div>
                 <canvas id="scope" width="960" height="148" aria-label="Live microphone oscilloscope"></canvas>
+                <span id="runtimeBadge" class="scope-runtime-chip">Model: loading</span>
               </div>
             </div>
             <p id="recordingStatus" class="status">The model is loading. Recording unlocks automatically when it is ready.</p>
