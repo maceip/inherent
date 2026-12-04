@@ -90,19 +90,30 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
     heads.forEach((h) => {
       const color = h % 2 === 0 ? '#22D3EE' : '#E879F9';
       const rowStart = h * T * T + activeEncoderFrame * T;
+      const candidates: Array<{ k: number; w: number }> = [];
+      let maxW = 0;
       for (let k = 0; k < T; k++) {
         if (k === activeEncoderFrame) continue;
         const w = activeBlock.mhsaWeights[rowStart + k] || 0;
-        if (w < 0.05) continue;
+        if (w > 0) {
+          candidates.push({ k, w });
+          if (w > maxW) maxW = w;
+        }
+      }
+      if (maxW <= 0) return;
+      candidates.sort((a, b) => b.w - a.w);
+      const topK = candidates.slice(0, selectedHead === 'all' ? 6 : 16);
+      for (const { k, w } of topK) {
+        const rel = w / maxW;
         const x2 = (k / (T - 1)) * 960 + 20;
         const midX = (x1 + x2) * 0.5;
-        const arcH = Math.min(180, Math.abs(x2 - x1) * 0.32 + w * 90);
+        const arcH = Math.min(185, 36 + Math.abs(x2 - x1) * 0.24 + rel * 70);
         paths.push({
           id: `mhsa-${h}-${k}`,
           d: `M ${x1.toFixed(1)} 210 Q ${midX.toFixed(1)} ${(210 - arcH).toFixed(1)} ${x2.toFixed(1)} 210`,
           color,
-          opacity: Math.min(0.95, 0.25 + w * 2.5),
-          width: Math.min(3, 1 + w * 6),
+          opacity: Math.min(0.95, 0.28 + rel * 0.67),
+          width: Math.min(3.2, 1.1 + rel * 2.0),
         });
       }
     });
