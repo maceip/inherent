@@ -1,226 +1,25 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Inherent browser mic demo</title>
-    <link rel="stylesheet" href="./browser-demo/styles.css?v=dojo-20260519">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Inherent — Conformer ASR & Intermediate Layer Telemetry Inspector</title>
+    <meta
+      name="description"
+      content="Interactive 4-tab Conformer ASR inspection studio for maceip/inherent with ONNX Runtime Web (WebGPU/WASM), 80-bin Log-Mel spectrogram, 4x Conv2D subsampling, Macaron MHSA & depthwise Conv1D, and CTC/BPE subword lattice."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+    <script type="module" crossorigin src="./inspector-assets/index-aa7klOGB.js"></script>
+    <link rel="stylesheet" crossorigin href="./inspector-assets/index-B4c0AMrd.css">
   </head>
   <body>
-    <main class="shell compact-shell">
-      <section id="dojoScrollScene" class="dojo-scroll-scene" aria-labelledby="recordTitle">
-        <div class="dojo-scroll-sticky">
-          <div class="dojo-stage" aria-hidden="true">
-            <div class="dojo-frame">
-              <img class="dojo-plate" src="./browser-demo/assets/dojo-clean-background.webp?v=dojo-20260519" alt="">
-              <canvas id="dojoOnionSprite" class="dojo-sprite dojo-sprite-onion" width="390" height="508"></canvas>
-              <canvas id="dojoParappaSprite" class="dojo-sprite dojo-sprite-parappa" width="520" height="520"></canvas>
-              <div id="scrollCue" class="scroll-cue">Scroll</div>
-            </div>
-          </div>
-
-          <section id="micDock" class="record-console mic-dock" aria-labelledby="recordTitle">
-            <div class="record-copy">
-              <p class="eyebrow">Inherent chop-chop mic dojo</p>
-              <h1 id="recordTitle">Turn on mic. Watch heads hit.</h1>
-              <p>
-                The bundled ONNX model loads with the page. Speak once and the
-                mic signal, gate, and intent heads update in the same working view.
-              </p>
-            </div>
-
-            <div class="record-toolbar" aria-label="Microphone controls">
-              <button id="startRecording" type="button" disabled>Record</button>
-              <button id="stopRecording" type="button" class="danger" disabled>Stop</button>
-              <span id="runtimeBadge" class="badge">Model: loading</span>
-              <span id="recordingBadge" class="badge">Mic: idle</span>
-            </div>
-
-            <div class="mic-telemetry">
-              <div id="modelLoader" class="model-loader" aria-live="polite">
-                <div class="model-loader-top">
-                  <strong>Loading bundled model</strong>
-                  <span id="modelProgressText">Starting...</span>
-                </div>
-                <div class="model-progress" role="progressbar" aria-label="Model loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                  <span id="modelProgressFill"></span>
-                </div>
-              </div>
-
-              <div class="meter" aria-label="Input level">
-                <span id="levelFill"></span>
-              </div>
-
-              <div class="scope-wrap">
-                <div class="scope-label">
-                  <span>live oscilloscope</span>
-                  <span id="modelStatus">Loading bundled model...</span>
-                </div>
-                <canvas id="scope" width="960" height="148" aria-label="Live microphone oscilloscope"></canvas>
-              </div>
-            </div>
-            <p id="recordingStatus" class="status">The model is loading. Recording unlocks automatically when it is ready.</p>
-
-            <div class="mic-output-panels">
-              <section class="panel flow-panel">
-                <svg id="signalPath" class="signal-path" aria-hidden="true">
-                  <path id="signalTrace"></path>
-                </svg>
-                <span id="signalDroplet" class="signal-droplet" aria-hidden="true"></span>
-
-                <div class="panel-heading">
-                  <div>
-                    <h2>Audio flow</h2>
-                    <p>Mic signal, mel frames, gate, and head hits stay together so changes are visible immediately.</p>
-                  </div>
-                  <span id="inferenceBadge" class="badge">Inference: idle</span>
-                </div>
-
-                <div class="flow-route" aria-label="Audio flow from microphone to model heads">
-                  <div class="flow-step active">
-                    <span class="flow-icon">|_|</span>
-                    <strong>mic</strong>
-                    <small>raw PCM</small>
-                  </div>
-                  <span class="flow-arrow">-&gt;</span>
-                  <div class="flow-step">
-                    <span class="flow-icon">~~~</span>
-                    <strong>mel</strong>
-                    <small>128 bins</small>
-                  </div>
-                  <span class="flow-arrow">-&gt;</span>
-                  <div class="flow-step gate-step">
-                    <span class="flow-icon">{}</span>
-                    <strong>gate</strong>
-                    <small id="gateScore">waiting</small>
-                  </div>
-                  <span class="flow-arrow">-&gt;</span>
-                  <div class="flow-step heads-step">
-                    <span class="flow-icon">{}</span>
-                    <strong>heads</strong>
-                    <small>intent hits</small>
-                  </div>
-                </div>
-
-                <div id="flowHeads" class="flow-heads" aria-live="polite"></div>
-
-                <details id="routeLabeler" class="route-labeler">
-                  <summary class="route-labeler-heading">
-                    <div>
-                      <h3 id="routeLabelTitle">Donate labeled speech from the route</h3>
-                      <p>
-                        Open this drawer to reveal the per-head donation buttons and
-                        export locally saved JSONL.
-                      </p>
-                    </div>
-                    <span id="feedbackCount" class="badge">0 saved</span>
-                  </summary>
-
-                <div class="feedback-grid route-feedback-grid">
-                  <fieldset>
-                    <legend>Label mode</legend>
-                    <label class="radio-row">
-                      <input type="radio" name="feedbackKind" value="positive" checked>
-                      Positive: this head should fire
-                    </label>
-                    <label class="radio-row">
-                      <input type="radio" name="feedbackKind" value="negative">
-                      Negative: this head should not fire
-                    </label>
-                  </fieldset>
-
-                  <label>
-                    Labeled utterance text or note
-                    <textarea id="feedbackTranscript" rows="3" maxlength="240" placeholder="Example: add milk to my shopping list"></textarea>
-                  </label>
-                </div>
-
-                <div class="audio-tag-strip" aria-label="Training audio tags we need">
-                  <span class="audio-tag-node">Per-head positive</span>
-                  <span class="audio-tag-node">Interesting / no intent</span>
-                  <span class="audio-tag-node">Hard speech negative</span>
-                  <span class="audio-tag-node">Non-speech negative</span>
-                  <span class="audio-tag-node">Confuser negative</span>
-                  <span class="audio-tag-node">Ambiguous / review</span>
-                </div>
-
-                <label class="consent-row">
-                  <input id="feedbackConsent" type="checkbox">
-                  I confirm this is my own recording and can be used to improve the training set.
-                </label>
-
-                <div class="quality-card">
-                  <strong>Light validation gates</strong>
-                  <ul id="qualityGates" class="quality-gates" aria-live="polite">
-                    <li>Record a short clip after the model is ready.</li>
-                  </ul>
-                </div>
-
-                <div class="actions">
-                  <button id="downloadFeedback" type="button" class="secondary">Download JSONL</button>
-                  <button id="clearFeedback" type="button" class="danger">Clear saved</button>
-                </div>
-                <p id="feedbackStatus" class="status">Record a clip, then press a head's donate button. Saved examples stay in this browser until exported.</p>
-                </details>
-              </section>
-
-              <section class="panel result-panel">
-                <div class="panel-heading">
-                  <div>
-                    <h2>Matched head</h2>
-                    <p>Scores are compared against the bundled model metadata thresholds.</p>
-                  </div>
-                </div>
-
-                <div id="bestMatch" class="best-match">
-                  <span class="label">No inference yet</span>
-                  <strong>--</strong>
-                  <span class="score">--</span>
-                </div>
-
-                <div id="heads" class="heads" aria-live="polite"></div>
-              </section>
-            </div>
-          </section>
-        </div>
-      </section>
-
-      <div class="dashboard-grid">
-        <section class="panel backend-panel">
-          <h2>Runtime</h2>
-          <p>
-            This page ships with a same-origin ONNX model at
-            <code>assets/inherent.onnx</code>. ONNX Runtime Web loads it with
-            WebGPU when available and falls back to WASM.
-          </p>
-        </section>
-      </div>
-    </main>
-
-    <template id="headTemplate">
-      <article class="head-card">
-        <div class="head-label">
-          <strong></strong>
-          <span></span>
-        </div>
-        <div class="bar"><i></i></div>
-      </article>
-    </template>
-
-    <template id="flowHeadTemplate">
-      <article class="flow-head">
-        <div class="flow-head-main">
-          <span class="node-light"></span>
-          <strong></strong>
-          <small></small>
-        </div>
-        <button class="donate-head-button" type="button">
-          <span>Donate label</span>
-        </button>
-      </article>
-    </template>
-
-    <script src="./browser-demo/app.js?v=dojo-20260519"></script>
+    <div id="root"></div>
   </body>
 </html>

@@ -1,10 +1,16 @@
 import React, { useRef, useState } from 'react';
-import { Mic, MicOff, MoreHorizontal, Search, Upload, X } from 'lucide-react';
+import { Cpu, Mic, MicOff, MoreHorizontal, Search, Upload, X } from 'lucide-react';
+import type { OnnxBackendPreference } from '../dsp/onnxRuntime';
 import type { ConformerInspectorController } from '../hooks/useConformerInspector';
-import { INSPECTOR_TABS } from '../types/conformer';
+import { INHERENT_HEAD_ORDER, INSPECTOR_TABS } from '../types/conformer';
 
 interface TopNavBarProps {
   inspector: ConformerInspectorController;
+}
+
+function compactHeadName(head: string): string {
+  if (head === 'isInteresting') return 'isInteresting (gate)';
+  return head.replace(/^has/, '').replace(/Intent$/, '');
 }
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
@@ -19,6 +25,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
     toggleMicrophone,
     isMicActive,
     telemetry,
+    onnxStatus,
+    onnxPreference,
+    setOnnxPreference,
   } = inspector;
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -35,6 +44,24 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
     }
     e.target.value = '';
   };
+
+  const runtimeLabel =
+    onnxStatus.phase === 'loading'
+      ? 'ORT...'
+      : onnxStatus.provider === 'webgpu'
+        ? 'WebGPU'
+        : onnxStatus.provider === 'wasm'
+          ? 'WASM'
+          : 'DSP';
+
+  const runtimeClass =
+    onnxStatus.phase === 'loading'
+      ? 'loading'
+      : onnxStatus.provider === 'webgpu'
+        ? 'webgpu'
+        : onnxStatus.provider === 'wasm'
+          ? 'wasm'
+          : 'offline';
 
   return (
     <header className="top-nav-bar" role="banner">
@@ -133,7 +160,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
         <input
           ref={fileInputRef}
           type="file"
-          accept="audio/wav,audio/*"
+          accept="audio/wav,audio/*,.json,application/json"
           className="sr-only"
           onChange={handleFileChange}
         />
@@ -143,7 +170,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
           type="button"
           className="nav-action-pill"
           onClick={() => fileInputRef.current?.click()}
-          title="Load local WAV audio into Conformer DSP pipeline"
+          title="Load WAV audio or Python ConformerTelemetryExtractor JSON"
         >
           <Upload size={13} />
           <span>WAV</span>
@@ -154,7 +181,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
           type="button"
           className={`nav-action-pill ${isMicActive ? 'recording' : ''}`}
           onClick={() => void toggleMicrophone()}
-          title={isMicActive ? 'Stop microphone capture' : 'Capture live microphone PCM'}
+          title={isMicActive ? 'Stop microphone capture' : 'Capture live microphone PCM & run ONNX'}
         >
           {isMicActive ? <MicOff size={13} /> : <Mic size={13} />}
           <span>{isMicActive ? 'Stop' : 'Mic'}</span>
@@ -162,40 +189,104 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
 
         <div className="nav-menu-wrap">
           <button
+            id="onnx-runtime-pill"
             type="button"
-            className="nav-icon-btn"
+            className={`nav-runtime-pill is-${runtimeClass}`}
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-expanded={menuOpen}
+            aria-label="ONNX Runtime Web backend and live 13-head intent scores"
+            title="Inspect ONNX Runtime Web backend (WebGPU/WASM) and live 13 intent heads"
+          >
+            <Cpu size={12} />
+            <span className="mono-tabular">{runtimeLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            className="nav-icon-btn desktop-only-btn"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Model metadata and options"
-            title="Model info"
+            title="Model telemetry & ONNX intent heads"
           >
             <MoreHorizontal size={15} />
           </button>
 
           {menuOpen && (
-            <div className="nav-popover" role="dialog" aria-label="Model Telemetry Info">
+            <div className="nav-popover" role="dialog" aria-label="ONNX Runtime and Model Telemetry">
               <div className="nav-popover-head">
-                <strong>maceip/inherent</strong>
-                <span className="nav-popover-badge">{telemetry.sourceMode}</span>
+                <strong>maceip/inherent · ONNX</strong>
+                <span className={`nav-popover-badge is-${runtimeClass}`}>
+                  {onnxStatus.provider}
+                </span>
               </div>
-              <div className="nav-popover-row">
-                <span>Source</span>
-                <code>{telemetry.sourceLabel}</code>
+
+              <div className="nav-popover-backends" role="group" aria-label="ONNX Execution Backend">
+                {(['auto', 'webgpu', 'wasm'] as OnnxBackendPreference[]).map((pref) => (
+                  <button
+                    key={pref}
+                    type="button"
+                    className={`backend-pref-btn ${onnxPreference === pref ? 'active' : ''}`}
+                    disabled={pref === 'webgpu' && !onnxStatus.hasWebGpu}
+                    onClick={() => setOnnxPreference(pref)}
+                    title={
+                      pref === 'webgpu' && !onnxStatus.hasWebGpu
+                        ? 'WebGPU is not supported in this browser (WASM active)'
+                        : `Prefer ${pref.toUpperCase()} backend`
+                    }
+                  >
+                    {pref === 'auto' ? 'Auto' : pref === 'webgpu' ? 'WebGPU' : 'WASM'}
+                  </button>
+                ))}
               </div>
-              <div className="nav-popover-row">
-                <span>Encoder Tensor</span>
-                <code>[1, {telemetry.encoderFrames}, {telemetry.dModel}]</code>
+
+              <div className="nav-popover-meta">
+                <div className="nav-popover-row">
+                  <span>Model</span>
+                  <code>{onnxStatus.modelVersion} ({onnxStatus.backbone})</code>
+                </div>
+                <div className="nav-popover-row">
+                  <span>Encoder Tensor</span>
+                  <code>[1, {telemetry.encoderFrames}, {telemetry.dModel}]</code>
+                </div>
+                <div className="nav-popover-row">
+                  <span>Inference Latency</span>
+                  <code>
+                    {onnxStatus.lastLatencyMs !== null
+                      ? `${onnxStatus.lastLatencyMs.toFixed(1)}ms`
+                      : `${telemetry.encoderLatencyMs.toFixed(1)}ms`}
+                  </code>
+                </div>
               </div>
-              <div className="nav-popover-row">
-                <span>Mel Frontend</span>
-                <code>[{telemetry.melFrames}, {telemetry.melBins}] @ 16kHz</code>
-              </div>
-              <div className="nav-popover-row">
-                <span>Gate (isInteresting)</span>
-                <code>{(telemetry.intentScores.isInteresting ?? 0.84).toFixed(2)}</code>
-              </div>
-              <div className="nav-popover-row">
-                <span>Encoder Latency</span>
-                <code>{telemetry.encoderLatencyMs.toFixed(1)}ms</code>
+
+              {onnxStatus.errorMessage && (
+                <div className="nav-popover-note">{onnxStatus.errorMessage}</div>
+              )}
+
+              <div className="nav-popover-heads">
+                <div className="nav-popover-heads-title">
+                  <span>Live 13-Head ONNX Scores</span>
+                  <span className="mono-tabular">{onnxStatus.matchedHeads.length} hit</span>
+                </div>
+                <div className="intent-scores-scroll">
+                  {INHERENT_HEAD_ORDER.map((head) => {
+                    const score = telemetry.intentScores[head] ?? 0;
+                    const thresh = onnxStatus.thresholds[head] ?? 0.6;
+                    const hit = score >= thresh;
+                    return (
+                      <div key={head} className={`intent-head-row ${hit ? 'hit' : ''}`}>
+                        <div className="intent-head-top">
+                          <span>{compactHeadName(head)}</span>
+                          <span className="mono-tabular">
+                            {score.toFixed(2)} / {thresh.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="intent-head-bar">
+                          <i style={{ width: `${Math.min(100, Math.max(0, score * 100))}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

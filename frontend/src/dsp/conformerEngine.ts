@@ -330,7 +330,7 @@ export function synthesizeSpeechLikePcm(
 }
 
 /** Fast in-place Radix-2 Cooley-Tukey FFT */
-function fft(real: Float32Array, imag: Float32Array): void {
+export function fft(real: Float32Array, imag: Float32Array): void {
   const n = real.length;
   let j = 0;
   for (let i = 1; i < n; i++) {

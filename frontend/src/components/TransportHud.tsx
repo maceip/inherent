@@ -52,10 +52,6 @@ export const TransportHud: React.FC<TransportHudProps> = ({
     statusMessage,
   } = inspector;
 
-  const timecodeText = compactTimecode
-    ? formatTimecode(currentTime)
-    : `${formatTimecode(currentTime)} / ${formatTimecode(duration)}`;
-
   return (
     <section
       className={`transport-hud-bar ${theme === 'dark' ? 'is-dark' : 'is-light'}`}
@@ -145,7 +141,10 @@ export const TransportHud: React.FC<TransportHudProps> = ({
           aria-live="off"
           title={`Encoder Frame #${activeEncoderFrame} (${(activeEncoderFrame * 40).toFixed(0)}ms buffer)`}
         >
-          {timecodeText}
+          {formatTimecode(currentTime)}
+          {!compactTimecode && (
+            <span className="timecode-duration"> / {formatTimecode(duration)}</span>
+          )}
         </output>
       </div>
 
