@@ -6,7 +6,7 @@ export type InspectorTabId =
 
 export type PlaybackRate = 0.5 | 1 | 2;
 export type ZoomLevel = 1 | 1.1 | 2;
-export type SourceMode = 'deterministic' | 'wav' | 'microphone' | 'model-payload';
+export type SourceMode = 'empty' | 'wav' | 'microphone' | 'model-payload';
 
 export interface ResidualNorms {
   ffn1: number;
@@ -22,7 +22,7 @@ export interface MacaronBlockTelemetry {
   mhsaWeights: Float32Array;
   /** [T_enc] depthwise Conv1D (K=31, GLU) activation norms */
   conv1dActivations: Float32Array;
-  /** Signed bipolar Conv1D GLU channel activations [T_enc] for symmetric oscilloscope rendering */
+  /** Signed bipolar Conv1D GLU channel activations [T_enc] */
   conv1dSignedActivations: Float32Array;
   /** Residual stream L2 norms for Macaron sub-layers */
   residualNorms: ResidualNorms;
@@ -39,16 +39,6 @@ export interface BpeTokenSpan {
   tier: 'primary' | 'secondary';
   alternatives?: string[];
   originalParts?: BpeTokenSpan[];
-}
-
-export interface LatticeBranch {
-  id: string;
-  fromFrame: number;
-  toFrame: number;
-  token: string;
-  probability: number;
-  isTopBeam: boolean;
-  lane: 'upper' | 'lower';
 }
 
 export interface CtcBeamHypothesis {
@@ -81,47 +71,52 @@ export interface ConformerModelPayload {
     residualNorms: ResidualNorms;
   }>;
   ctcSpikes?: Float32Array | number[];
+  ctcBlankBaseline?: Float32Array | number[];
+  ctcPeakEmissions?: Float32Array | number[];
   vocabSize?: number;
   bpeLattice?: BpeTokenSpan[];
+  beamHypotheses?: CtcBeamHypothesis[];
   intentScores?: Record<string, number>;
 }
 
 export interface ConformerTelemetryData {
-  /** Raw 16kHz/24kHz PCM audio samples */
+  /** Raw 16kHz PCM audio samples (empty until recorded or uploaded) */
   pcmSamples: Float32Array;
   sampleRate: number;
-  /** Display timeline duration (300s / 05:00.00 studio ruler or actual WAV duration) */
+  /** Actual timeline duration in seconds (0 when empty) */
   displayDurationSec: number;
-  /** Actual acoustic buffer duration in seconds (5.0s = 500 mel frames = 125 enc frames at 40ms) */
+  /** Actual acoustic buffer duration in seconds (0 when empty) */
   bufferDurationSec: number;
-  /** Flattened [T_mel, 80] 80-bin Log-Mel Spectrogram */
+  /** Flattened [T_mel, 80] 80-bin Log-Mel Spectrogram (normalized 0..1) */
   melSpectrogram: Float32Array;
   melFrames: number;
   melBins: number;
-  /** Flattened [T_enc, d_model] 4x Conv2D subsampled frames ([1, 125, 512]) */
+  /** Per-frame real RMS level in dBFS for each mel frame */
+  frameRmsDb: Float32Array;
+  /** Real 4x time-strided (40ms) mean mel energy per encoder-stride window */
+  strideFrameEnergy: Float32Array;
+  /** Flattened [T_enc, d_model] subsampled frames (only populated from PyTorch telemetry JSON) */
   subsampledFrames: Float32Array;
   encoderFrames: number;
   dModel: number;
-  /** Per-block telemetry for Block 01..Block 16 (indices 0..15) */
+  /** Per-block telemetry (only populated from PyTorch telemetry JSON) */
   macaronBlocks: MacaronBlockTelemetry[];
-  /** Flattened [T_enc, vocab_size] log-softmax CTC emission probabilities */
+  /** Flattened [T_enc, vocab_size] CTC probabilities (only populated from PyTorch telemetry JSON) */
   ctcSpikes: Float32Array;
   vocabSize: number;
-  /** [T_enc] probability of <blk> blank token */
+  /** [T_enc] probability of <blk> blank token (only populated from PyTorch telemetry JSON) */
   ctcBlankBaseline: Float32Array;
-  /** [T_enc] peak non-blank emission probability per frame */
+  /** [T_enc] peak non-blank emission probability per frame (only populated from PyTorch telemetry JSON) */
   ctcPeakEmissions: Float32Array;
-  /** Time-aligned subword tokens with frame spans, beam paths, and confidence scores */
+  /** Time-aligned subword tokens (only populated from PyTorch telemetry JSON) */
   bpeLattice: BpeTokenSpan[];
-  /** Lower/upper competing beam transitions for Tab 4 lattice DAG */
-  latticeBranches: LatticeBranch[];
-  /** Ranked beam hypotheses for Tab 4 right-hand sidebar */
+  /** Ranked beam hypotheses (only populated from PyTorch telemetry JSON) */
   beamHypotheses: CtcBeamHypothesis[];
-  /** Inference telemetry metadata */
-  encoderLatencyMs: number;
+  /** Measured ONNX or model latency in ms (null if not yet run) */
+  encoderLatencyMs: number | null;
   sourceMode: SourceMode;
   sourceLabel: string;
-  /** Inherent 13-head intent scores aligned with src/inherent/__init__.py HEAD_ORDER */
+  /** Real 13-head ONNX intent scores aligned with src/inherent/__init__.py HEAD_ORDER */
   intentScores: Record<string, number>;
 }
 
@@ -146,6 +141,7 @@ export interface TabDefinition {
   shortLabel: string;
   titlePrefix: string;
   getTitle: (blockIndex: number) => string;
+  tooltip: string;
   theme: 'light' | 'dark';
   accentColor: string;
 }
@@ -156,6 +152,7 @@ export const INSPECTOR_TABS: TabDefinition[] = [
     shortLabel: 'Flow',
     titlePrefix: 'End-to-End',
     getTitle: () => 'Conformer End-to-End Audio Flow Inspector',
+    tooltip: 'Inspect your recorded or uploaded PCM waveform, 80-bin Log-Mel spectrogram, and live 13-head ONNX intent scores.',
     theme: 'light',
     accentColor: '#10B981',
   },
@@ -163,7 +160,8 @@ export const INSPECTOR_TABS: TabDefinition[] = [
     id: 'stage1-subsampling',
     shortLabel: 'Stage 1',
     titlePrefix: 'Stage 1',
-    getTitle: () => 'Conformer Stage 1: 80-Bin Log-Mel Spectrogram & 4x Conv2D Subsampling',
+    getTitle: () => 'Conformer Stage 1: 80-Bin Log-Mel & 4x Frame Grouping',
+    tooltip: 'Zoom into the 80-bin Log-Mel spectrogram (10ms stride), 4x frame windows (40ms), and exact per-bin energy at the playhead.',
     theme: 'light',
     accentColor: '#EF4444',
   },
@@ -173,14 +171,16 @@ export const INSPECTOR_TABS: TabDefinition[] = [
     titlePrefix: 'Macaron Block',
     getTitle: (blockIndex: number) =>
       `Conformer Block ${String(blockIndex + 1).padStart(2, '0')}: Multi-Head Self-Attention & Depthwise Conv1D`,
+    tooltip: 'Inspect per-block MHSA attention weights, Depthwise Conv1D activations, and Macaron residual norms from an exported PyTorch telemetry JSON.',
     theme: 'dark',
     accentColor: '#F97316',
   },
   {
     id: 'output-ctc-lattice',
-    shortLabel: 'CTC Lattice',
+    shortLabel: 'Output',
     titlePrefix: 'Output',
-    getTitle: () => 'Conformer Output: Log-Softmax CTC Spikes & BPE Subword Lattice',
+    getTitle: () => 'Conformer Output: ONNX Intent Heads & CTC Lattice',
+    tooltip: 'View live 13-head ONNX intent probabilities vs thresholds, plus CTC/BPE token alignment when loaded from a telemetry JSON.',
     theme: 'light',
     accentColor: '#EA580C',
   },

@@ -22,7 +22,7 @@ def test_browser_demo_documents_supported_backend_matrix():
     assert set(list_backends()) == {"litert", "litertlm", "mlx", "onnx", "tflite"}
 
 
-def test_github_pages_serves_four_tab_conformer_inspector_with_onnx_fallback():
+def test_github_pages_serves_four_tab_conformer_inspector_without_hardcoded_demo_data():
     root_index = (DOCS_DIR / "index.html").read_text()
     legacy_index = (DEMO_DIR / "index.html").read_text()
     js_bundles = list(INSPECTOR_ASSETS_DIR.glob("*.js"))
@@ -42,9 +42,13 @@ def test_github_pages_serves_four_tab_conformer_inspector_with_onnx_fallback():
     assert "wasm" in bundle_js
     assert "mel_spectrogram" in bundle_js
     assert "intent_output" in bundle_js
-    assert "LIVE TENSOR & WEIGHT MATRIX" in bundle_js
-    assert "CONV2D SUBSAMPLING KERNEL" in bundle_js
-    assert "MACARON RESIDUAL FLOW" in bundle_js
+    assert "ONNX INTENT & ACOUSTICS" in bundle_js
+    assert "ACTIVE FRAME MEL SPECTRUM" in bundle_js
+    # Ensure zero hardcoded wireframe tokens or fake deterministic data remain
+    assert "_orig" not in bundle_js
+    assert "synthesizeSpeechLikePcm" not in bundle_js
+    assert "LIVE TENSOR & WEIGHT MATRIX" not in bundle_js
+    assert "CONV2D SUBSAMPLING KERNEL" not in bundle_js
     assert (DOCS_DIR / "assets" / "inherent.onnx").is_file()
     assert (DOCS_DIR / "assets" / "inherent.onnx.metadata.json").is_file()
 

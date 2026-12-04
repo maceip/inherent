@@ -1,35 +1,23 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import type { ConformerInspectorController } from '../../hooks/useConformerInspector';
+import { HelpTooltip } from '../HelpTooltip';
 import { PlayheadScrubber } from '../PlayheadScrubber';
-import { WeightMatrixCard } from '../WeightMatrixCard';
 
 interface Stage1SubsamplingTabProps {
   inspector: ConformerInspectorController;
 }
 
-/**
- * Pixel-grid Log-Mel palette matching Reference Image 4 (20261203_120005733.png):
- * - High frequency / silent upper bins: dark navy (#1E1B4B / #252256)
- * - Mid-band formants: vivid magenta (#EC4899 / #DB2777) & electric cyan (#06B6D4 / #22D3EE)
- * - Low-band vocal fundamental energy: bright emerald (#10B981 / #34D399)
- */
 function stage1MelCellColor(energy: number, binIndex: number, totalBins: number): string {
-  const normBin = binIndex / totalBins; // 0 = lowest freq (bottom), 1 = highest freq (top)
-
-  // Upper quiet bins stay crisp deep navy dot-matrix
+  const normBin = binIndex / totalBins;
   if (normBin > 0.72 && energy < 0.55) {
     return energy > 0.35 ? '#312E6B' : '#242154';
   }
-
-  // Low-frequency band (bottom 35% of spectrogram): rich emerald green
   if (normBin < 0.36) {
     if (energy > 0.52) return '#10B981';
     if (energy > 0.34) return '#059669';
     if (energy > 0.2) return '#0F766E';
     return '#1E2952';
   }
-
-  // Mid-band formants (36%..72%): vivid magenta peaks + cyan harmonics
   if (energy > 0.64) return '#EC4899';
   if (energy > 0.52) return '#D946EF';
   if (energy > 0.4) return '#06B6D4';
@@ -39,21 +27,21 @@ function stage1MelCellColor(energy: number, binIndex: number, totalBins: number)
 
 export const Stage1SubsamplingTab: React.FC<Stage1SubsamplingTabProps> = ({ inspector }) => {
   const {
+    hasAudio,
     melSpectrogram,
     telemetry,
     activeEncoderFrame,
-    activeBlockIndex,
+    activeMelFrame,
     progress,
     seekToProgress,
     seekToFrame,
-    conv2dKernelMatrix8x10,
     showOverlays,
     zoomLevel,
   } = inspector;
 
   const melGridCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Render high-density 2D pixel-grid 80-bin Log-Mel Spectrogram on <canvas>
+  // Render real 80-bin 2D pixel-grid Log-Mel Spectrogram
   useEffect(() => {
     const canvas = melGridCanvasRef.current;
     if (!canvas) return;
@@ -66,14 +54,15 @@ export const Stage1SubsamplingTab: React.FC<Stage1SubsamplingTabProps> = ({ insp
     if (!ctx) return;
 
     ctx.scale(dpr, dpr);
-    // Deep navy matrix backdrop (#1E1B4B)
     ctx.fillStyle = '#191640';
     ctx.fillRect(0, 0, width, height);
 
     const melFrames = telemetry.melFrames;
-    const melBins = telemetry.melBins; // 80 bins
+    const melBins = telemetry.melBins;
+    if (melFrames === 0 || melSpectrogram.length === 0) return;
+
     const cellPitchX = zoomLevel >= 2 ? 7 : 5;
-    const cellPitchY = height / 40; // Render 40 crisp pixel rows representing 80 mel bins (2 bins per cell)
+    const cellPitchY = height / 40;
     const cols = Math.floor(width / cellPitchX);
 
     for (let c = 0; c < cols; c++) {
@@ -81,7 +70,6 @@ export const Stage1SubsamplingTab: React.FC<Stage1SubsamplingTabProps> = ({ insp
       const frameIdx = Math.min(melFrames - 1, Math.floor((normX / zoomLevel) * melFrames));
 
       for (let r = 0; r < 40; r++) {
-        // Flip Y so low frequencies (bin 0) are at bottom, high frequencies (bin 79) at top
         const binPair = (39 - r) * 2;
         const e =
           ((melSpectrogram[frameIdx * melBins + binPair] || 0) +
@@ -97,17 +85,17 @@ export const Stage1SubsamplingTab: React.FC<Stage1SubsamplingTabProps> = ({ insp
       }
     }
 
-    // Subtle 4x compression highlight window right over the 4 active 10ms mel frames
     const activeX = progress * width;
     const windowW = Math.max(14, (4 / melFrames) * width * zoomLevel);
     ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
     ctx.fillRect(activeX - windowW / 2, 0, windowW, height);
   }, [melSpectrogram, telemetry.melFrames, telemetry.melBins, zoomLevel, progress]);
 
-  // Visible 4x Conv2D subsampled 40ms glowing cyan tensor blocks (matching Ref Image 4 layout)
-  const subsampledBlocks = useMemo(() => {
-    const visibleCount = 15;
+  // Real 4x strided frame windows (4 x 10ms mel frames = 40ms window)
+  const stridedWindows = useMemo(() => {
     const T = telemetry.encoderFrames;
+    if (T === 0 || telemetry.strideFrameEnergy.length === 0) return [];
+    const visibleCount = Math.min(16, T);
     const blocks: Array<{
       slot: number;
       encFrame: number;
@@ -118,45 +106,72 @@ export const Stage1SubsamplingTab: React.FC<Stage1SubsamplingTabProps> = ({ insp
     }> = [];
 
     for (let i = 0; i < visibleCount; i++) {
-      const encFrame = Math.min(T - 1, Math.round((i / visibleCount) * T));
+      const encFrame = Math.min(T - 1, Math.round((i / Math.max(1, visibleCount - 1)) * (T - 1)));
       const melStart = encFrame * 4;
       const melEnd = Math.min(telemetry.melFrames - 1, melStart + 3);
-      let norm = 0;
-      const base = encFrame * telemetry.dModel;
-      for (let d = 0; d < 16; d++) {
-        norm += Math.abs(telemetry.subsampledFrames[base + d] || 0);
-      }
-      norm /= 16;
-      const isActive =
-        Math.abs(activeEncoderFrame - encFrame) <= Math.ceil(T / (visibleCount * 2));
-      blocks.push({ slot: i, encFrame, melStart, melEnd, energy: norm, isActive });
+      const energy = telemetry.strideFrameEnergy[encFrame] ?? 0;
+      const isActive = Math.abs(activeEncoderFrame - encFrame) <= Math.ceil(T / (visibleCount * 2));
+      blocks.push({ slot: i, encFrame, melStart, melEnd, energy, isActive });
     }
     return blocks;
-  }, [telemetry, activeEncoderFrame]);
+  }, [telemetry.encoderFrames, telemetry.melFrames, telemetry.strideFrameEnergy, activeEncoderFrame]);
+
+  // Real 16-band grouped spectrum at activeMelFrame (average of 5 consecutive mel bins each = 80 bins)
+  const activeSpectrumBands = useMemo(() => {
+    if (!hasAudio || telemetry.melFrames === 0) return [];
+    const base = activeMelFrame * telemetry.melBins;
+    const bands: Array<{ label: string; value: number }> = [];
+    for (let g = 0; g < 16; g++) {
+      const b0 = g * 5;
+      let sum = 0;
+      for (let k = 0; k < 5; k++) {
+        sum += melSpectrogram[base + b0 + k] || 0;
+      }
+      bands.push({
+        label: `B${String(b0 + 1).padStart(2, '0')}–${String(b0 + 5).padStart(2, '0')}`,
+        value: sum / 5,
+      });
+    }
+    return bands.reverse(); // High frequencies at top, low at bottom
+  }, [hasAudio, telemetry.melFrames, telemetry.melBins, activeMelFrame, melSpectrogram]);
 
   return (
     <div className="workspace-stage light-studio stage1-workspace">
       <div className="stage1-lanes-wrap">
-        {/* Continuous Red Playhead Scrubber spanning Top Log-Mel & Bottom 4x Conv2D track */}
-        <PlayheadScrubber
-          progress={progress}
-          onSeek={seekToProgress}
-          leftInsetPx={0}
-          rightInsetPx={0}
-          frameLabel={`Stage 1 Playhead — Mel Frame ${activeEncoderFrame * 4} → Conv2D Block ${activeEncoderFrame}`}
-        />
+        {hasAudio && (
+          <PlayheadScrubber
+            progress={progress}
+            onSeek={seekToProgress}
+            leftInsetPx={0}
+            rightInsetPx={0}
+            frameLabel={`Stage 1 Playhead — Mel Frame ${activeMelFrame}`}
+          />
+        )}
 
         {/* Top Lane: High-Density 80-Bin 2D Pixel-Grid Log-Mel Spectrogram */}
         <section className="stage1-mel-lane" aria-label="80-Bin Log-Mel Spectrogram">
           <div className="stage1-lane-badge top-left mono-tabular">
-            80-BIN LOG-MEL · 10ms STRIDE · MEL #{activeEncoderFrame * 4}..{activeEncoderFrame * 4 + 3}
+            <span>
+              {hasAudio
+                ? `80-BIN LOG-MEL · 10ms STRIDE · MEL #${activeMelFrame}`
+                : '80-BIN LOG-MEL · NO AUDIO LOADED'}
+            </span>
+            <HelpTooltip
+              title="80-Bin Log-Mel Pixel Grid"
+              body="Low vocal frequencies appear at the bottom (emerald), mid-band formants in the center (cyan/magenta), and high frequencies at the top. Drag the red playhead to inspect any 10ms frame."
+              align="left"
+            />
           </div>
           <canvas ref={melGridCanvasRef} className="stage1-mel-canvas" />
+          {!hasAudio && (
+            <div className="lane-empty-overlay dark">
+              <span>Record with Mic or upload a WAV file to inspect the 80-bin Log-Mel spectrogram.</span>
+            </div>
+          )}
         </section>
 
-        {/* Bottom Lane: 4x Conv2D Subsampling Track (4x 10ms -> 1x 40ms cyan tensor block) */}
-        <section className="stage1-subsampling-lane" aria-label="4x Conv2D Subsampling Track">
-          {/* Horizontal studio guide lines matching Ref Image 4 */}
+        {/* Bottom Lane: Real 4x Frame Grouping Track */}
+        <section className="stage1-subsampling-lane" aria-label="4x Frame Grouping Track">
           <div className="subsampling-guide-lines" aria-hidden="true">
             <span />
             <span />
@@ -165,26 +180,29 @@ export const Stage1SubsamplingTab: React.FC<Stage1SubsamplingTabProps> = ({ insp
             <span />
           </div>
 
-          {/* Left vertical navy dot-matrix acoustic edge strip (Ref Image 4 detail) */}
-          <div className="left-dot-strip" aria-hidden="true" />
-
-          {/* 4:1 Compression Funnel Indicator tied to active playhead */}
-          <div
-            className="compression-callout mono-tabular"
-            style={{ left: `${Math.min(68, Math.max(6, progress * 100))}%` }}
-          >
-            4×10ms → 40ms Strided Block [f{activeEncoderFrame}]
+          <div className="compression-callout mono-tabular">
+            <span>
+              {hasAudio
+                ? `4×10ms → 40ms Window [f${activeEncoderFrame}]`
+                : '4×10ms → 40ms Frame Grouping (awaiting audio)'}
+            </span>
+            <HelpTooltip
+              title="4x Time-Strided Frame Grouping"
+              body="Each block groups 4 consecutive 10ms Log-Mel frames (40ms total, matching Conformer 4x Conv2D subsampling stride). Click any block to jump the playhead there."
+              align="left"
+              placement="top"
+            />
           </div>
 
-          {/* Discrete Glowing Cyan-Bordered 40ms Tensor Blocks */}
           <div className="cyan-blocks-rail" style={{ paddingRight: showOverlays ? '326px' : '24px' }}>
-            {subsampledBlocks.map((blk) => (
+            {stridedWindows.map((blk) => (
               <button
                 key={blk.slot}
                 type="button"
                 className={`cyan-tensor-block ${blk.isActive ? 'active' : ''}`}
                 onClick={() => seekToFrame(blk.encFrame)}
-                title={`40ms Encoder Frame #${blk.encFrame} ← Mel Frames [${blk.melStart}..${blk.melEnd}] (energy ${blk.energy.toFixed(2)})`}
+                style={{ opacity: 0.35 + blk.energy * 0.65 }}
+                title={`40ms Window #${blk.encFrame} ← Mel Frames [${blk.melStart}..${blk.melEnd}] (mean energy ${blk.energy.toFixed(2)})`}
               >
                 <span className="cyan-block-dots" aria-hidden="true" />
               </button>
@@ -193,15 +211,42 @@ export const Stage1SubsamplingTab: React.FC<Stage1SubsamplingTabProps> = ({ insp
         </section>
       </div>
 
-      {/* Right Floating Overlay Card: CONV2D SUBSAMPLING KERNEL (8x10 numerical matrix) */}
+      {/* Right Floating Card: REAL 80-Bin Mel Frame Spectrum at Active Playhead */}
       {showOverlays && (
-        <WeightMatrixCard
-          title="CONV2D SUBSAMPLING KERNEL"
-          matrix={conv2dKernelMatrix8x10}
-          variant="conv2d-kernel"
-          activeFrame={activeEncoderFrame}
-          blockIndex={activeBlockIndex}
-        />
+        <aside className="floating-telemetry-card variant-conv2d-kernel" aria-label="Active Frame 80-Bin Mel Spectrum">
+          <div className="telemetry-card-header">
+            <h2 className="telemetry-card-title">ACTIVE FRAME MEL SPECTRUM</h2>
+            <HelpTooltip
+              title="Real 80-Bin Mel Spectrum"
+              body="Actual normalized Log-Mel energy across all 80 frequency bins (grouped in 5-bin bands from high to low) at the current red playhead position."
+              align="right"
+            />
+          </div>
+
+          {!hasAudio ? (
+            <p className="real-empty-note">
+              No audio loaded. Record or upload a WAV file to inspect live mel-bin energies at each frame.
+            </p>
+          ) : (
+            <div className="mel-bands-list">
+              {activeSpectrumBands.map((band) => (
+                <div key={band.label} className="mel-band-row">
+                  <span className="mel-band-label mono-tabular">{band.label}</span>
+                  <div className="mel-band-track">
+                    <i style={{ width: `${Math.round(band.value * 100)}%` }} />
+                  </div>
+                  <span className="mel-band-val mono-tabular">{Math.round(band.value * 100)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="telemetry-card-footer mono-tabular">
+            {hasAudio
+              ? `Mel Frame #${activeMelFrame} · ${(activeMelFrame * 10)}ms`
+              : 'Awaiting audio'}
+          </div>
+        </aside>
       )}
     </div>
   );

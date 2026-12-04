@@ -7,10 +7,9 @@ import {
   Pause,
   Play,
   Repeat,
-  Settings,
+  RotateCcw,
   SkipBack,
   SkipForward,
-  SlidersHorizontal,
   Square,
   ZoomIn,
   ZoomOut,
@@ -18,6 +17,7 @@ import {
 import { formatTimecode } from '../dsp/conformerEngine';
 import type { ConformerInspectorController } from '../hooks/useConformerInspector';
 import type { PlaybackRate } from '../types/conformer';
+import { HelpTooltip } from './HelpTooltip';
 
 interface TransportHudProps {
   inspector: ConformerInspectorController;
@@ -31,6 +31,8 @@ export const TransportHud: React.FC<TransportHudProps> = ({
   compactTimecode = false,
 }) => {
   const {
+    hasAudio,
+    isMicActive,
     isPlaying,
     togglePlay,
     stop,
@@ -48,7 +50,7 @@ export const TransportHud: React.FC<TransportHudProps> = ({
     showOverlays,
     setShowOverlays,
     exportTelemetryJson,
-    activeEncoderFrame,
+    activeMelFrame,
     statusMessage,
   } = inspector;
 
@@ -57,95 +59,135 @@ export const TransportHud: React.FC<TransportHudProps> = ({
       className={`transport-hud-bar ${theme === 'dark' ? 'is-dark' : 'is-light'}`}
       aria-label="Audio Transport and Telemetry Toolbar"
     >
-      {/* Floating Dark Pill Transport Controller (#1F242D) */}
+      {/* Floating Dark Charcoal Pill Transport Controller (#1F242D) */}
       <div className="transport-pill" role="group" aria-label="Playback controls">
-        <button
-          id="transport-step-back"
-          type="button"
-          className="transport-btn"
-          onClick={(e) => stepFrame(-1, e.shiftKey ? '10ms' : '40ms')}
-          title="Step Back 40ms encoder frame (Shift+Click: 10ms mel frame)"
-          aria-label="Step backward one frame"
+        <HelpTooltip
+          title="Step Back"
+          body="Move the playhead back 40ms (1 stride frame). Hold Shift while clicking to step 10ms (1 mel frame)."
+          align="left"
         >
-          <SkipBack size={13} fill="currentColor" />
-        </button>
-
-        <button
-          id="transport-play-pause"
-          type="button"
-          className={`transport-play-btn ${isPlaying ? 'playing' : ''}`}
-          onClick={togglePlay}
-          title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-          aria-label={isPlaying ? 'Pause' : 'Play'}
-        >
-          {isPlaying ? (
-            <Pause size={14} fill="currentColor" strokeWidth={2.2} />
-          ) : (
-            <Play size={14} fill="currentColor" strokeWidth={2} style={{ marginLeft: 1.5 }} />
-          )}
-        </button>
-
-        <button
-          id="transport-stop"
-          type="button"
-          className="transport-btn"
-          onClick={stop}
-          title="Stop and return playhead to 00:00.00"
-          aria-label="Stop"
-        >
-          <Square size={11} fill="currentColor" />
-        </button>
-
-        <button
-          id="transport-step-forward"
-          type="button"
-          className="transport-btn"
-          onClick={(e) => stepFrame(1, e.shiftKey ? '10ms' : '40ms')}
-          title="Step Forward 40ms encoder frame (Shift+Click: 10ms mel frame)"
-          aria-label="Step forward one frame"
-        >
-          <SkipForward size={13} fill="currentColor" />
-        </button>
-
-        <span className="transport-divider" aria-hidden="true" />
-
-        <button
-          type="button"
-          className={`transport-btn ${loopEnabled ? 'active' : ''}`}
-          onClick={() => setLoopEnabled((v) => !v)}
-          title="Toggle continuous loop"
-          aria-label="Toggle loop"
-        >
-          <Repeat size={13} />
-        </button>
-
-        <div className="speed-select-wrap" title="Playback Speed">
-          <select
-            id="transport-speed-select"
-            className="speed-select"
-            value={playbackRate}
-            onChange={(e) => setPlaybackRate(Number(e.target.value) as PlaybackRate)}
-            aria-label="Playback speed"
+          <button
+            id="transport-step-back"
+            type="button"
+            className="transport-btn"
+            disabled={!hasAudio}
+            onClick={(e) => stepFrame(-1, e.shiftKey ? '10ms' : '40ms')}
+            aria-label="Step backward one frame"
           >
-            <option value={0.5}>0.5x</option>
-            <option value={1}>1x</option>
-            <option value={2}>2x</option>
-          </select>
-        </div>
+            <SkipBack size={13} fill="currentColor" />
+          </button>
+        </HelpTooltip>
+
+        <HelpTooltip
+          title={isPlaying ? 'Pause Playback' : 'Play Audio'}
+          body={
+            hasAudio || isMicActive
+              ? 'Play or pause your recorded/uploaded audio (Spacebar). If Mic is recording, clicking Play stops recording and plays it back.'
+              : 'Record with Mic or upload a WAV file first, then press Play to listen.'
+          }
+          align="left"
+        >
+          <button
+            id="transport-play-pause"
+            type="button"
+            className={`transport-play-btn ${isPlaying ? 'playing' : ''}`}
+            disabled={!hasAudio && !isMicActive}
+            onClick={() => void togglePlay()}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+          >
+            {isPlaying ? (
+              <Pause size={14} fill="currentColor" strokeWidth={2.2} />
+            ) : (
+              <Play size={14} fill="currentColor" strokeWidth={2} style={{ marginLeft: 1.5 }} />
+            )}
+          </button>
+        </HelpTooltip>
+
+        <HelpTooltip
+          title="Stop & Rewind"
+          body="Stop playback and reset the playhead back to 00:00.00."
+          align="left"
+        >
+          <button
+            id="transport-stop"
+            type="button"
+            className="transport-btn"
+            disabled={!hasAudio}
+            onClick={stop}
+            aria-label="Stop"
+          >
+            <Square size={11} fill="currentColor" />
+          </button>
+        </HelpTooltip>
+
+        <HelpTooltip
+          title="Step Forward"
+          body="Move the playhead forward 40ms (1 stride frame). Hold Shift while clicking to step 10ms (1 mel frame)."
+          align="left"
+        >
+          <button
+            id="transport-step-forward"
+            type="button"
+            className="transport-btn"
+            disabled={!hasAudio}
+            onClick={(e) => stepFrame(1, e.shiftKey ? '10ms' : '40ms')}
+            aria-label="Step forward one frame"
+          >
+            <SkipForward size={13} fill="currentColor" />
+          </button>
+        </HelpTooltip>
 
         <span className="transport-divider" aria-hidden="true" />
 
-        <output
-          id="transport-timecode"
-          className="transport-timecode"
-          aria-live="off"
-          title={`Encoder Frame #${activeEncoderFrame} (${(activeEncoderFrame * 40).toFixed(0)}ms buffer)`}
+        <HelpTooltip
+          title="Loop Playback"
+          body="When enabled, audio playback repeats continuously from the start when it reaches the end."
+          align="center"
         >
-          {formatTimecode(currentTime)}
-          {!compactTimecode && (
-            <span className="timecode-duration"> / {formatTimecode(duration)}</span>
-          )}
-        </output>
+          <button
+            type="button"
+            className={`transport-btn ${loopEnabled ? 'active' : ''}`}
+            onClick={() => setLoopEnabled((v) => !v)}
+            aria-label="Toggle loop"
+          >
+            <Repeat size={13} />
+          </button>
+        </HelpTooltip>
+
+        <HelpTooltip
+          title="Playback Speed"
+          body="Slow down to 0.5x to inspect fast speech transitions, or speed up to 2x."
+          align="center"
+        >
+          <div className="speed-select-wrap">
+            <select
+              id="transport-speed-select"
+              className="speed-select"
+              value={playbackRate}
+              onChange={(e) => setPlaybackRate(Number(e.target.value) as PlaybackRate)}
+              aria-label="Playback speed"
+            >
+              <option value={0.5}>0.5x</option>
+              <option value={1}>1x</option>
+              <option value={2}>2x</option>
+            </select>
+          </div>
+        </HelpTooltip>
+
+        <span className="transport-divider" aria-hidden="true" />
+
+        <HelpTooltip
+          title="Playhead Timecode"
+          body={`Current position / total clip duration. Active Mel Frame #${activeMelFrame} (10ms hop).`}
+          align="center"
+        >
+          <output id="transport-timecode" className="transport-timecode" aria-live="off">
+            {formatTimecode(currentTime)}
+            {!compactTimecode && (
+              <span className="timecode-duration"> / {formatTimecode(duration)}</span>
+            )}
+          </output>
+        </HelpTooltip>
       </div>
 
       {statusMessage && (
@@ -156,34 +198,36 @@ export const TransportHud: React.FC<TransportHudProps> = ({
 
       {/* Right-Side Studio Toolbar Icons */}
       <div className="hud-right-tools" role="toolbar" aria-label="Canvas display controls">
-        <button
-          type="button"
-          className="hud-tool-btn"
-          onClick={() => setZoomLevel(zoomLevel === 2 ? 1.1 : 1)}
-          title="Zoom out timeline"
-          aria-label="Zoom out"
-        >
-          <ZoomOut size={14} />
-        </button>
+        <HelpTooltip title="Zoom Out" body="Decrease horizontal timeline magnification." align="right">
+          <button
+            type="button"
+            className="hud-tool-btn"
+            onClick={() => setZoomLevel(zoomLevel === 2 ? 1.1 : 1)}
+            aria-label="Zoom out"
+          >
+            <ZoomOut size={14} />
+          </button>
+        </HelpTooltip>
 
-        <button
-          type="button"
-          className="hud-tool-btn"
-          onClick={() => setZoomLevel(zoomLevel === 1 ? 1.1 : 2)}
-          title="Zoom in timeline"
-          aria-label="Zoom in"
-        >
-          <ZoomIn size={14} />
-        </button>
+        <HelpTooltip title="Zoom In" body="Magnify the waveform and Log-Mel spectrogram horizontally." align="right">
+          <button
+            type="button"
+            className="hud-tool-btn"
+            onClick={() => setZoomLevel(zoomLevel === 1 ? 1.1 : 2)}
+            aria-label="Zoom in"
+          >
+            <ZoomIn size={14} />
+          </button>
+        </HelpTooltip>
 
         <button
           id="zoom-1-1-btn"
           type="button"
           className={`hud-zoom-pill ${zoomLevel === 1.1 ? 'active' : ''}`}
           onClick={() => setZoomLevel(zoomLevel === 1.1 ? 1 : 1.1)}
-          title="1.1x precision zoom"
+          title="1.1x zoom"
         >
-          1.1
+          1.1x
         </button>
 
         <button
@@ -191,77 +235,90 @@ export const TransportHud: React.FC<TransportHudProps> = ({
           type="button"
           className={`hud-zoom-pill ${zoomLevel === 2 ? 'active' : ''}`}
           onClick={() => setZoomLevel(zoomLevel === 2 ? 1 : 2)}
-          title="2x macro zoom"
+          title="2x zoom"
         >
           2x
         </button>
 
         <span className="hud-tool-sep" aria-hidden="true" />
 
-        <button
-          id="grid-snap-btn"
-          type="button"
-          className={`hud-tool-btn ${gridSnap ? 'active' : ''}`}
-          onClick={() => setGridSnap((v) => !v)}
-          title={gridSnap ? 'Grid snap ON (40ms strided frames)' : 'Grid snap OFF (free scrub)'}
-          aria-pressed={gridSnap}
-          aria-label="Toggle grid snap"
+        <HelpTooltip
+          title="40ms Grid Snap"
+          body="Snap scrubbing to 40ms Conformer encoder stride boundaries (4x 10ms mel frames). Turn off for continuous free scrubbing."
+          align="right"
         >
-          <Grid size={14} />
-        </button>
+          <button
+            id="grid-snap-btn"
+            type="button"
+            className={`hud-tool-btn ${gridSnap ? 'active' : ''}`}
+            onClick={() => setGridSnap((v) => !v)}
+            aria-pressed={gridSnap}
+            aria-label="Toggle grid snap"
+          >
+            <Grid size={14} />
+          </button>
+        </HelpTooltip>
 
-        <button
-          id="layer-overlay-btn"
-          type="button"
-          className={`hud-tool-btn ${showOverlays ? 'active' : ''}`}
-          onClick={() => setShowOverlays((v) => !v)}
-          title={showOverlays ? 'Hide floating telemetry card' : 'Show floating telemetry card'}
-          aria-pressed={showOverlays}
-          aria-label="Toggle layer overlays"
+        <HelpTooltip
+          title="Toggle Side Telemetry Card"
+          body="Show or hide the right-hand real-time ONNX / spectrum inspector card to give the spectrogram full width."
+          align="right"
         >
-          <Layers size={14} />
-        </button>
+          <button
+            id="layer-overlay-btn"
+            type="button"
+            className={`hud-tool-btn ${showOverlays ? 'active' : ''}`}
+            onClick={() => setShowOverlays((v) => !v)}
+            aria-pressed={showOverlays}
+            aria-label="Toggle side inspector card"
+          >
+            <Layers size={14} />
+          </button>
+        </HelpTooltip>
 
-        <button
-          type="button"
-          className="hud-tool-btn"
-          onClick={() => stepFrame(1, '10ms')}
-          title="Fine step +10ms Mel frame"
-          aria-label="Step 10ms"
+        <HelpTooltip
+          title="Fine Step (+10ms)"
+          body="Advance the playhead by exactly one 10ms Log-Mel spectrogram frame."
+          align="right"
         >
-          <Diamond size={13} />
-        </button>
+          <button
+            type="button"
+            className="hud-tool-btn"
+            disabled={!hasAudio}
+            onClick={() => stepFrame(1, '10ms')}
+            aria-label="Step 10ms"
+          >
+            <Diamond size={13} />
+          </button>
+        </HelpTooltip>
 
-        <button
-          type="button"
-          className="hud-tool-btn"
-          onClick={() => setZoomLevel(1)}
-          title="Reset view framing"
-          aria-label="View settings"
-        >
-          <Settings size={14} />
-        </button>
+        <HelpTooltip title="Reset Zoom" body="Reset timeline zoom back to 1x full-clip framing." align="right">
+          <button
+            type="button"
+            className="hud-tool-btn"
+            onClick={() => setZoomLevel(1)}
+            aria-label="Reset zoom"
+          >
+            <RotateCcw size={13} />
+          </button>
+        </HelpTooltip>
 
-        <button
-          id="export-tensors-btn"
-          type="button"
-          className="hud-tool-btn"
-          onClick={exportTelemetryJson}
-          title="Export active frame tensor telemetry as JSON"
-          aria-label="Export tensors JSON"
+        <HelpTooltip
+          title="Export Telemetry JSON"
+          body="Download the current audio metadata, active frame RMS dB, and live 13-head ONNX scores as JSON."
+          align="right"
         >
-          <Download size={14} />
-        </button>
-
-        <button
-          type="button"
-          className="hud-tool-btn"
-          onClick={() => setShowOverlays((v) => !v)}
-          title="Toggle inspector panel visibility"
-          aria-label="Toggle panel"
-        >
-          <SlidersHorizontal size={13} />
-        </button>
+          <button
+            id="export-tensors-btn"
+            type="button"
+            className="hud-tool-btn"
+            disabled={!hasAudio}
+            onClick={exportTelemetryJson}
+            aria-label="Export telemetry JSON"
+          >
+            <Download size={14} />
+          </button>
+        </HelpTooltip>
       </div>
     </section>
   );

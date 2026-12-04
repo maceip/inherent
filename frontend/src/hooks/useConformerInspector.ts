@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildTelemetryFromPcm,
-  DEFAULT_INITIAL_TIME_SEC,
-  extractFrameWeightMatrix,
-  generateDeterministicTelemetry,
+  createEmptyTelemetry,
   hydrateTelemetryFromPayload,
 } from '../dsp/conformerEngine';
 import {
@@ -32,24 +30,34 @@ export interface UseConformerInspectorOptions {
   initialTab?: InspectorTabId;
 }
 
+function getAudioContextCtor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  return (
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext ||
+    null
+  );
+}
+
 export function useConformerInspector(options: UseConformerInspectorOptions = {}) {
   const { modelPayload = null, initialTab = 'end-to-end' } = options;
 
-  const fallbackData = useMemo(() => generateDeterministicTelemetry(), []);
+  const emptyData = useMemo(() => createEmptyTelemetry(), []);
   const externalTelemetry = useMemo(
-    () => (modelPayload ? hydrateTelemetryFromPayload(modelPayload, fallbackData) : null),
-    [modelPayload, fallbackData],
+    () => (modelPayload ? hydrateTelemetryFromPayload(modelPayload) : null),
+    [modelPayload],
   );
   const [localTelemetry, setLocalTelemetry] = useState<ConformerTelemetryData | null>(null);
-  const telemetry = localTelemetry ?? externalTelemetry ?? fallbackData;
+  const telemetry = localTelemetry ?? externalTelemetry ?? emptyData;
+
   const setTelemetry = useCallback(
     (updater: ConformerTelemetryData | ((prev: ConformerTelemetryData) => ConformerTelemetryData)) => {
       setLocalTelemetry((prevLocal) => {
-        const base = prevLocal ?? externalTelemetry ?? fallbackData;
+        const base = prevLocal ?? externalTelemetry ?? emptyData;
         return typeof updater === 'function' ? updater(base) : updater;
       });
     },
-    [externalTelemetry, fallbackData],
+    [externalTelemetry, emptyData],
   );
 
   // ONNX Runtime Web (WebGPU -> WASM fallback) state
@@ -71,43 +79,70 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   // Global navigation & view controls
   const [activeTab, setActiveTab] = useState<InspectorTabId>(initialTab);
-  const [activeBlockIndex, setActiveBlockIndex] = useState<number>(7); // Block 08 default (Ref Image 3)
+  const [activeBlockIndex, setActiveBlockIndex] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Transport & Playhead state (60fps synchronized)
+  // Transport & Playhead state
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [currentTime, setCurrentTime] = useState<number>(DEFAULT_INITIAL_TIME_SEC);
+  const [currentTime, setCurrentTime] = useState<number>(0);
   const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
   const [zoomLevel, setZoomLevel] = useState<ZoomLevel>(1);
   const [gridSnap, setGridSnap] = useState<boolean>(true);
   const [showOverlays, setShowOverlays] = useState<boolean>(true);
-  const [loopEnabled, setLoopEnabled] = useState<boolean>(true);
+  const [loopEnabled, setLoopEnabled] = useState<boolean>(false);
 
-  // Tab 4 CTC & BPE interactive controls
+  // Tab 4 CTC & BPE interactive controls (used only when CTC/BPE telemetry JSON is loaded)
   const [hideBlankBaseline, setHideBlankBaseline] = useState<boolean>(false);
   const [beamWidth, setBeamWidth] = useState<number>(4);
-  const [selectedHypothesisId, setSelectedHypothesisId] = useState<string>('hyp-5');
+  const [selectedHypothesisId, setSelectedHypothesisId] = useState<string>('');
 
   // Microphone recording state
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
+  const [micInputLevel, setMicInputLevel] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string>('');
 
   // WebAudio playback & mic refs
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const playbackAnchorCtxTimeRef = useRef<number>(0);
+  const playbackAnchorOffsetRef = useRef<number>(0);
+  const playbackRateRef = useRef<PlaybackRate>(playbackRate);
+  playbackRateRef.current = playbackRate;
+  const loopEnabledRef = useRef<boolean>(loopEnabled);
+  loopEnabledRef.current = loopEnabled;
+  const isPlayingRef = useRef<boolean>(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const currentTimeRef = useRef<number>(currentTime);
+  currentTimeRef.current = currentTime;
+
   const micStreamRef = useRef<MediaStream | null>(null);
   const micCtxRef = useRef<AudioContext | null>(null);
+  const micProcessorRef = useRef<ScriptProcessorNode | null>(null);
   const micChunksRef = useRef<Float32Array[]>([]);
   const micInferTimerRef = useRef<number | null>(null);
   const micSampleRateRef = useRef<number>(16000);
   const rafRef = useRef<number | null>(null);
-  const lastFrameTsRef = useRef<number | null>(null);
-  const pcmRef = useRef<Float32Array>(telemetry.pcmSamples);
-  pcmRef.current = telemetry.pcmSamples;
 
-  /** Execute real ONNX Runtime Web inference on 16kHz PCM if runtime is ready */
+  const telemetryRef = useRef<ConformerTelemetryData>(telemetry);
+  telemetryRef.current = telemetry;
+
+  /** Ensure a shared AudioContext exists and is resumed inside a user gesture */
+  const ensureAudioContext = useCallback(async (): Promise<AudioContext | null> => {
+    const AudioCtx = getAudioContextCtor();
+    if (!AudioCtx) return null;
+    if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+      audioCtxRef.current = new AudioCtx();
+    }
+    if (audioCtxRef.current.state === 'suspended') {
+      await audioCtxRef.current.resume();
+    }
+    return audioCtxRef.current;
+  }, []);
+
+  /** Execute real ONNX Runtime Web inference on 16kHz PCM if runtime is ready and audio exists */
   const runOnnxOnPcm = useCallback(
     async (pcm16k: Float32Array, runtimeOverride?: LoadedOnnxRuntime | null) => {
+      if (pcm16k.length === 0) return;
       const runtime = runtimeOverride ?? onnxRuntimeRef.current;
       if (!runtime) return;
       try {
@@ -163,7 +198,10 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
           backbone: loaded.metadata.config?.model?.backbone || 'small_conformer',
           errorMessage: null,
         }));
-        await runOnnxOnPcm(pcmRef.current, loaded);
+        // Only run ONNX if real audio has already been loaded
+        if (telemetryRef.current.pcmSamples.length > 0) {
+          await runOnnxOnPcm(telemetryRef.current.pcmSamples, loaded);
+        }
       })
       .catch((err) => {
         if (cancelled) return;
@@ -173,7 +211,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
           phase: 'offline',
           provider: 'offline-dsp',
           preference: onnxPreference,
-          backbone: 'offline-dsp-fallback',
+          backbone: 'onnx-unavailable',
           errorMessage: err instanceof Error ? err.message : 'ONNX unavailable',
         }));
       });
@@ -183,35 +221,33 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     };
   }, [onnxPreference, runOnnxOnPcm]);
 
+  const hasAudio = telemetry.pcmSamples.length > 0;
   const duration = telemetry.displayDurationSec;
   const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
 
-  const activeEncoderFrame = Math.min(
-    telemetry.encoderFrames - 1,
-    Math.max(0, Math.round(progress * (telemetry.encoderFrames - 1))),
-  );
-  const activeMelFrame = Math.min(
-    telemetry.melFrames - 1,
-    Math.max(0, Math.round(progress * (telemetry.melFrames - 1))),
-  );
+  const activeEncoderFrame =
+    telemetry.encoderFrames > 0
+      ? Math.min(telemetry.encoderFrames - 1, Math.max(0, Math.round(progress * (telemetry.encoderFrames - 1))))
+      : 0;
+  const activeMelFrame =
+    telemetry.melFrames > 0
+      ? Math.min(telemetry.melFrames - 1, Math.max(0, Math.round(progress * (telemetry.melFrames - 1))))
+      : 0;
 
-  const activeBlock = telemetry.macaronBlocks[activeBlockIndex] ?? telemetry.macaronBlocks[0];
+  const activeBlock =
+    telemetry.macaronBlocks.length > 0
+      ? telemetry.macaronBlocks[Math.min(activeBlockIndex, telemetry.macaronBlocks.length - 1)]
+      : null;
 
-  // Live 8x8 matrix (Tab 1) and 8x10 Conv2D kernel matrix (Tab 2) derived from active frame
-  const liveWeightMatrix8x8 = useMemo(
-    () => extractFrameWeightMatrix(telemetry, activeEncoderFrame, activeBlockIndex, 8, 8),
-    [telemetry, activeEncoderFrame, activeBlockIndex],
-  );
-
-  const conv2dKernelMatrix8x10 = useMemo(
-    () => extractFrameWeightMatrix(telemetry, activeEncoderFrame, activeBlockIndex, 10, 8),
-    [telemetry, activeEncoderFrame, activeBlockIndex],
-  );
-
-  // Stop active WebAudio source safely
+  /** Stop active WebAudio BufferSourceNode and animation loop */
   const stopAudioSource = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
     if (audioSourceRef.current) {
       try {
+        audioSourceRef.current.onended = null;
         audioSourceRef.current.stop();
         audioSourceRef.current.disconnect();
       } catch {
@@ -221,149 +257,286 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     }
   }, []);
 
-  // Start WebAudio buffer playback from current progress
-  const startAudioPlayback = useCallback(
-    (startProgress: number, rate: PlaybackRate) => {
-      stopAudioSource();
-      try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!AudioCtx) return;
-        if (!audioCtxRef.current) {
-          audioCtxRef.current = new AudioCtx();
-        }
-        const ctx = audioCtxRef.current;
-        if (ctx.state === 'suspended') {
-          void ctx.resume();
-        }
-        const buf = ctx.createBuffer(1, telemetry.pcmSamples.length, telemetry.sampleRate);
-        buf.getChannelData(0).set(telemetry.pcmSamples);
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.playbackRate.value = rate;
-        src.loop = loopEnabled;
-        const gain = ctx.createGain();
-        gain.gain.value = 0.28;
-        src.connect(gain);
-        gain.connect(ctx.destination);
-        const offsetSec = (startProgress * telemetry.bufferDurationSec) % telemetry.bufferDurationSec;
-        src.start(0, Math.max(0, offsetSec));
-        audioSourceRef.current = src;
-      } catch {
-        // Headless/restricted browsers still advance the 60fps visual scrubber cleanly
+  /** Start real WebAudio playback synced to AudioContext.currentTime */
+  const startPlaybackFrom = useCallback(
+    async (
+      offsetSec: number,
+      rate: PlaybackRate,
+      pcmOverride?: Float32Array,
+      sampleRateOverride?: number,
+    ) => {
+      const pcm = pcmOverride ?? telemetryRef.current.pcmSamples;
+      const sampleRate = sampleRateOverride ?? telemetryRef.current.sampleRate;
+      if (pcm.length === 0) {
+        setStatusMessage('No audio to play — record with Mic or upload a WAV file first');
+        setIsPlaying(false);
+        return;
       }
+
+      stopAudioSource();
+      const ctx = await ensureAudioContext();
+      if (!ctx) {
+        setStatusMessage('WebAudio is unavailable in this browser');
+        setIsPlaying(false);
+        return;
+      }
+
+      const clipDuration = pcm.length / sampleRate;
+      const safeOffset = offsetSec >= clipDuration - 0.02 ? 0 : Math.max(0, offsetSec);
+
+      const buf = ctx.createBuffer(1, pcm.length, sampleRate);
+      buf.getChannelData(0).set(pcm);
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = rate;
+      src.loop = loopEnabledRef.current;
+
+      const gain = ctx.createGain();
+      gain.gain.value = 1.0;
+
+      src.connect(gain);
+      gain.connect(ctx.destination);
+
+      playbackAnchorCtxTimeRef.current = ctx.currentTime;
+      playbackAnchorOffsetRef.current = safeOffset;
+      setCurrentTime(safeOffset);
+      setIsPlaying(true);
+
+      src.onended = () => {
+        if (audioSourceRef.current !== src) return;
+        if (!loopEnabledRef.current) {
+          stopAudioSource();
+          setIsPlaying(false);
+          setCurrentTime(clipDuration);
+        }
+      };
+
+      src.start(0, safeOffset);
+      audioSourceRef.current = src;
+
+      const tick = () => {
+        if (!audioSourceRef.current || audioSourceRef.current !== src) return;
+        const elapsed = (ctx.currentTime - playbackAnchorCtxTimeRef.current) * playbackRateRef.current;
+        const rawPos = playbackAnchorOffsetRef.current + elapsed;
+        if (loopEnabledRef.current) {
+          setCurrentTime(clipDuration > 0 ? rawPos % clipDuration : 0);
+        } else {
+          const clamped = Math.min(clipDuration, rawPos);
+          setCurrentTime(clamped);
+          if (rawPos >= clipDuration) {
+            stopAudioSource();
+            setIsPlaying(false);
+            return;
+          }
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      rafRef.current = requestAnimationFrame(tick);
     },
-    [telemetry.pcmSamples, telemetry.sampleRate, telemetry.bufferDurationSec, loopEnabled, stopAudioSource],
+    [ensureAudioContext, stopAudioSource],
   );
 
-  // 60fps playhead animation loop
-  useEffect(() => {
-    if (!isPlaying) {
-      lastFrameTsRef.current = null;
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
+  /** Helper to merge captured mic chunks into a single PCM buffer and run DSP + ONNX */
+  const mergeMicChunks = useCallback((): Float32Array | null => {
+    const chunks = micChunksRef.current;
+    if (chunks.length === 0) return null;
+    const total = chunks.reduce((sum, c) => sum + c.length, 0);
+    if (total < 400) return null;
+    const merged = new Float32Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return merged;
+  }, []);
+
+  /** Finalize active microphone recording and return the captured telemetry */
+  const stopMicrophoneCapture = useCallback(async (): Promise<ConformerTelemetryData | null> => {
+    if (micInferTimerRef.current !== null) {
+      window.clearInterval(micInferTimerRef.current);
+      micInferTimerRef.current = null;
+    }
+    if (micProcessorRef.current) {
+      try {
+        micProcessorRef.current.onaudioprocess = null;
+        micProcessorRef.current.disconnect();
+      } catch {
+        // Ignore disconnect error
       }
+      micProcessorRef.current = null;
+    }
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((t) => t.stop());
+      micStreamRef.current = null;
+    }
+    if (micCtxRef.current) {
+      try {
+        await micCtxRef.current.close();
+      } catch {
+        // Ignore close error
+      }
+      micCtxRef.current = null;
+    }
+    setIsMicActive(false);
+    setMicInputLevel(0);
+
+    const merged = mergeMicChunks();
+    micChunksRef.current = [];
+    if (!merged) {
+      setStatusMessage('No microphone audio was captured — check mic input and try again');
+      return null;
+    }
+
+    const nextTelemetry = buildTelemetryFromPcm(
+      merged,
+      micSampleRateRef.current,
+      'microphone',
+      'Microphone Recording',
+    );
+    telemetryRef.current = nextTelemetry;
+    setTelemetry(nextTelemetry);
+    setCurrentTime(0);
+    setStatusMessage(
+      `Recorded ${nextTelemetry.bufferDurationSec.toFixed(2)}s — press Play to listen or scrub the timeline`,
+    );
+    void runOnnxOnPcm(nextTelemetry.pcmSamples);
+    return nextTelemetry;
+  }, [mergeMicChunks, setTelemetry, runOnnxOnPcm]);
+
+  /** Toggle Play / Pause directly inside user gesture (auto-stops mic if recording) */
+  const togglePlay = useCallback(async () => {
+    if (isPlayingRef.current) {
       stopAudioSource();
+      setIsPlaying(false);
       return;
     }
 
-    startAudioPlayback(progress, playbackRate);
-
-    const timeScale = telemetry.displayDurationSec / telemetry.bufferDurationSec;
-
-    const tick = (ts: number) => {
-      if (lastFrameTsRef.current === null) {
-        lastFrameTsRef.current = ts;
+    // If user hits Play while still recording, finalize recording first and play from 00:00.00
+    if (isMicActive) {
+      const captured = await stopMicrophoneCapture();
+      if (captured && captured.pcmSamples.length > 0) {
+        await startPlaybackFrom(0, playbackRateRef.current, captured.pcmSamples, captured.sampleRate);
       }
-      const dtSec = Math.min(0.1, (ts - lastFrameTsRef.current) / 1000);
-      lastFrameTsRef.current = ts;
+      return;
+    }
 
-      setCurrentTime((prev) => {
-        const next =
-          prev +
-          dtSec * playbackRate * (telemetry.sourceMode === 'deterministic' ? timeScale * 0.25 : 1);
-        if (next >= duration) {
-          if (loopEnabled) return next % duration;
-          setIsPlaying(false);
-          return duration;
-        }
-        return next;
-      });
+    if (telemetryRef.current.pcmSamples.length === 0) {
+      setStatusMessage('No audio loaded — click Mic to record or WAV to upload');
+      return;
+    }
 
-      rafRef.current = requestAnimationFrame(tick);
-    };
-
-    rafRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, playbackRate, duration, loopEnabled, telemetry.sourceMode]);
-
-  const togglePlay = useCallback(() => {
-    setIsPlaying((prev) => !prev);
-  }, []);
+    await startPlaybackFrom(currentTimeRef.current, playbackRateRef.current);
+  }, [isMicActive, stopMicrophoneCapture, startPlaybackFrom, stopAudioSource]);
 
   const stop = useCallback(() => {
-    setIsPlaying(false);
     stopAudioSource();
+    setIsPlaying(false);
     setCurrentTime(0);
   }, [stopAudioSource]);
 
-  const seekToProgress = useCallback(
-    (nextProgress: number) => {
-      const clamped = Math.max(0, Math.min(1, nextProgress));
-      let snapped = clamped;
-      if (gridSnap) {
-        const frame = Math.round(clamped * (telemetry.encoderFrames - 1));
-        snapped = frame / Math.max(1, telemetry.encoderFrames - 1);
-      }
-      setCurrentTime(snapped * duration);
-      if (isPlaying) {
-        startAudioPlayback(snapped, playbackRate);
+  const handleSetPlaybackRate = useCallback(
+    (nextRate: PlaybackRate) => {
+      setPlaybackRate(nextRate);
+      playbackRateRef.current = nextRate;
+      if (isPlayingRef.current) {
+        void startPlaybackFrom(currentTimeRef.current, nextRate);
       }
     },
-    [duration, gridSnap, telemetry.encoderFrames, isPlaying, playbackRate, startAudioPlayback],
+    [startPlaybackFrom],
+  );
+
+  const handleSetLoopEnabled = useCallback((updater: boolean | ((prev: boolean) => boolean)) => {
+    setLoopEnabled((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      loopEnabledRef.current = next;
+      if (audioSourceRef.current) {
+        audioSourceRef.current.loop = next;
+      }
+      return next;
+    });
+  }, []);
+
+  const seekToProgress = useCallback(
+    (nextProgress: number) => {
+      const dur = telemetryRef.current.displayDurationSec;
+      if (dur <= 0) return;
+      const clamped = Math.max(0, Math.min(1, nextProgress));
+      let snapped = clamped;
+      if (gridSnap && telemetryRef.current.encoderFrames > 1) {
+        const frame = Math.round(clamped * (telemetryRef.current.encoderFrames - 1));
+        snapped = frame / (telemetryRef.current.encoderFrames - 1);
+      }
+      const nextSec = snapped * dur;
+      setCurrentTime(nextSec);
+      if (isPlayingRef.current) {
+        void startPlaybackFrom(nextSec, playbackRateRef.current);
+      }
+    },
+    [gridSnap, startPlaybackFrom],
   );
 
   const seekToFrame = useCallback(
     (frameIndex: number) => {
-      const clampedFrame = Math.max(0, Math.min(telemetry.encoderFrames - 1, frameIndex));
-      const p = clampedFrame / Math.max(1, telemetry.encoderFrames - 1);
-      setCurrentTime(p * duration);
+      const total = telemetryRef.current.encoderFrames;
+      const dur = telemetryRef.current.displayDurationSec;
+      if (total <= 1 || dur <= 0) return;
+      const clampedFrame = Math.max(0, Math.min(total - 1, frameIndex));
+      const nextSec = (clampedFrame / (total - 1)) * dur;
+      setCurrentTime(nextSec);
+      if (isPlayingRef.current) {
+        void startPlaybackFrom(nextSec, playbackRateRef.current);
+      }
     },
-    [duration, telemetry.encoderFrames],
+    [startPlaybackFrom],
   );
 
   /** Step forward/backward by 10ms (1 mel frame) or 40ms (1 encoder frame) */
   const stepFrame = useCallback(
     (direction: -1 | 1, stride: '10ms' | '40ms' = '40ms') => {
+      const dur = telemetryRef.current.displayDurationSec;
+      if (dur <= 0) return;
+      stopAudioSource();
       setIsPlaying(false);
-      const totalSteps = stride === '40ms' ? telemetry.encoderFrames - 1 : telemetry.melFrames - 1;
-      const stepFraction = 1 / Math.max(1, totalSteps);
-      const nextProgress = Math.max(0, Math.min(1, progress + direction * stepFraction));
-      setCurrentTime(nextProgress * duration);
+      const stepSec = stride === '40ms' ? 0.04 : 0.01;
+      const nextSec = Math.max(0, Math.min(dur, currentTimeRef.current + direction * stepSec));
+      setCurrentTime(nextSec);
     },
-    [progress, duration, telemetry.encoderFrames, telemetry.melFrames],
+    [stopAudioSource],
   );
+
+  /** Clear current audio and return to empty state */
+  const clearAudio = useCallback(() => {
+    stopAudioSource();
+    setIsPlaying(false);
+    setCurrentTime(0);
+    const empty = createEmptyTelemetry();
+    telemetryRef.current = empty;
+    setLocalTelemetry(empty);
+    setStatusMessage('Cleared audio buffer');
+  }, [stopAudioSource]);
 
   /** Load an external WAV/audio file or Python ConformerTelemetryExtractor JSON dump */
   const loadWavFile = useCallback(
     async (file: File) => {
+      if (isMicActive) {
+        await stopMicrophoneCapture();
+      }
+      stopAudioSource();
       setIsPlaying(false);
 
       if (file.name.toLowerCase().endsWith('.json')) {
         try {
           const parsed = JSON.parse(await file.text()) as ConformerModelPayload;
-          const hydrated = hydrateTelemetryFromPayload(parsed, fallbackData);
+          const hydrated = hydrateTelemetryFromPayload(parsed, file.name);
+          telemetryRef.current = hydrated;
           setTelemetry(hydrated);
-          setCurrentTime(hydrated.displayDurationSec * 0.42);
+          setCurrentTime(0);
           setStatusMessage(`Loaded PyTorch telemetry JSON: ${file.name}`);
+          if (hydrated.pcmSamples.length > 0) {
+            await runOnnxOnPcm(hydrated.pcmSamples);
+          }
         } catch (err) {
           setStatusMessage(
             `Invalid telemetry JSON: ${err instanceof Error ? err.message : 'parse error'}`,
@@ -375,9 +548,11 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       setStatusMessage(`Decoding ${file.name}...`);
       try {
         const arrayBuf = await file.arrayBuffer();
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const AudioCtx = getAudioContextCtor();
+        if (!AudioCtx) {
+          setStatusMessage('WebAudio decoding is unavailable in this browser');
+          return;
+        }
         const ctx = new AudioCtx();
         const decoded = await ctx.decodeAudioData(arrayBuf);
         const mono = new Float32Array(decoded.length);
@@ -389,8 +564,9 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         }
         await ctx.close();
         const nextTelemetry = buildTelemetryFromPcm(mono, decoded.sampleRate, 'wav', file.name);
+        telemetryRef.current = nextTelemetry;
         setTelemetry(nextTelemetry);
-        setCurrentTime(nextTelemetry.displayDurationSec * 0.42);
+        setCurrentTime(0);
         setStatusMessage(
           `Loaded ${file.name} (${decoded.duration.toFixed(2)}s @ ${decoded.sampleRate}Hz)`,
         );
@@ -401,59 +577,13 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         );
       }
     },
-    [fallbackData, setTelemetry, runOnnxOnPcm],
-  );
-
-  /** Helper to merge live mic chunks and run DSP + ONNX inference */
-  const processMicChunks = useCallback(
-    async (label: string) => {
-      const chunks = micChunksRef.current;
-      if (chunks.length === 0) return;
-      const total = chunks.reduce((sum, c) => sum + c.length, 0);
-      if (total < 1600) return;
-      const merged = new Float32Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.length;
-      }
-      const nextTelemetry = buildTelemetryFromPcm(
-        merged,
-        micSampleRateRef.current,
-        'microphone',
-        label,
-      );
-      setTelemetry(nextTelemetry);
-      setCurrentTime(nextTelemetry.displayDurationSec * 0.5);
-      await runOnnxOnPcm(nextTelemetry.pcmSamples);
-    },
-    [setTelemetry, runOnnxOnPcm],
+    [isMicActive, stopMicrophoneCapture, stopAudioSource, setTelemetry, runOnnxOnPcm],
   );
 
   /** Toggle live microphone capture -> feeds real PCM into DSP + ONNX Runtime Web */
   const toggleMicrophone = useCallback(async () => {
     if (isMicActive) {
-      if (micInferTimerRef.current !== null) {
-        window.clearInterval(micInferTimerRef.current);
-        micInferTimerRef.current = null;
-      }
-      if (micStreamRef.current) {
-        micStreamRef.current.getTracks().forEach((t) => t.stop());
-        micStreamRef.current = null;
-      }
-      if (micCtxRef.current) {
-        void micCtxRef.current.close();
-        micCtxRef.current = null;
-      }
-      setIsMicActive(false);
-      await processMicChunks('Live Microphone Capture');
-      const totalSamples = micChunksRef.current.reduce((sum, c) => sum + c.length, 0);
-      if (totalSamples > 0) {
-        setStatusMessage(
-          `Captured ${(totalSamples / micSampleRateRef.current).toFixed(2)}s from mic`,
-        );
-      }
-      micChunksRef.current = [];
+      await stopMicrophoneCapture();
       return;
     }
 
@@ -462,49 +592,91 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       return;
     }
 
+    stopAudioSource();
+    setIsPlaying(false);
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
           noiseSuppression: true,
-          autoGainControl: false,
+          autoGainControl: true,
         },
       });
-      micStreamRef.current = stream;
-      micChunksRef.current = [];
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx = getAudioContextCtor();
+      if (!AudioCtx) {
+        stream.getTracks().forEach((t) => t.stop());
+        setStatusMessage('WebAudio is unavailable in this browser');
+        return;
+      }
+
       const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+
+      micStreamRef.current = stream;
       micCtxRef.current = ctx;
       micSampleRateRef.current = ctx.sampleRate;
+      micChunksRef.current = [];
+
       const source = ctx.createMediaStreamSource(stream);
       const processor = ctx.createScriptProcessor(4096, 1, 1);
+      // Route through a zero-gain node to destination so onaudioprocess fires reliably with zero feedback echo
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+
       processor.onaudioprocess = (ev) => {
         const input = ev.inputBuffer.getChannelData(0);
-        micChunksRef.current.push(new Float32Array(input));
-        // Keep up to the most recent 10 seconds in memory
-        const maxChunks = Math.ceil((ctx.sampleRate * 10) / 4096);
+        const copy = new Float32Array(input);
+        micChunksRef.current.push(copy);
+
+        // Compute real live RMS input level (0..1)
+        let sq = 0;
+        for (let i = 0; i < copy.length; i++) {
+          sq += copy[i] * copy[i];
+        }
+        const rms = Math.sqrt(sq / copy.length);
+        setMicInputLevel(Math.min(1, rms * 5));
+
+        // Keep up to the most recent 15 seconds in memory
+        const maxChunks = Math.ceil((ctx.sampleRate * 15) / 4096);
         while (micChunksRef.current.length > maxChunks) {
           micChunksRef.current.shift();
         }
       };
+
       source.connect(processor);
-      processor.connect(ctx.destination);
+      processor.connect(silentGain);
+      silentGain.connect(ctx.destination);
+      micProcessorRef.current = processor;
+
       setIsMicActive(true);
-      setStatusMessage('Listening live... tap Stop to lock & scrub');
+      setStatusMessage('Recording live... speak now, then click Stop (or Play) to listen back');
 
-      // Live ONNX + spectrogram updates every 650ms while speaking
+      // Live spectrogram + ONNX updates every 700ms while recording
       micInferTimerRef.current = window.setInterval(() => {
-        void processMicChunks('Live Mic (streaming)');
-      }, 650);
-    } catch {
-      setStatusMessage('Microphone permission denied');
+        const merged = mergeMicChunks();
+        if (!merged) return;
+        const liveTel = buildTelemetryFromPcm(
+          merged,
+          micSampleRateRef.current,
+          'microphone',
+          'Live Mic (recording...)',
+        );
+        telemetryRef.current = liveTel;
+        setTelemetry(liveTel);
+        void runOnnxOnPcm(liveTel.pcmSamples);
+      }, 700);
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error ? `Microphone error: ${err.message}` : 'Microphone permission denied',
+      );
     }
-  }, [isMicActive, processMicChunks]);
+  }, [isMicActive, stopMicrophoneCapture, stopAudioSource, mergeMicChunks, setTelemetry, runOnnxOnPcm]);
 
-  /** Tab 4 interactive BPE Merge: merges adjacent subword tokens like _orig + inal -> _original */
+  /** Tab 4 interactive BPE Merge (only operates on real loaded BPE tokens) */
   const mergeBpeTokens = useCallback(() => {
     setTelemetry((prev) => {
       const idx = prev.bpeLattice.findIndex(
@@ -523,30 +695,32 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         confidence: Number(((first.confidence + second.confidence) / 2).toFixed(2)),
         originalParts: [first, second],
       };
-      const nextLattice = [
-        ...prev.bpeLattice.slice(0, idx),
-        merged,
-        ...prev.bpeLattice.slice(idx + 2),
-      ];
-      return { ...prev, bpeLattice: nextLattice };
+      return {
+        ...prev,
+        bpeLattice: [
+          ...prev.bpeLattice.slice(0, idx),
+          merged,
+          ...prev.bpeLattice.slice(idx + 2),
+        ],
+      };
     });
   }, [setTelemetry]);
 
-  /** Tab 4 interactive BPE Split: splits a merged token back into its BPE pieces */
   const splitBpeToken = useCallback(() => {
     setTelemetry((prev) => {
       const idx = prev.bpeLattice.findIndex(
         (tok) => tok.originalParts && tok.originalParts.length > 1,
       );
       if (idx === -1) return prev;
-      const target = prev.bpeLattice[idx];
-      const parts = target.originalParts!;
-      const nextLattice = [
-        ...prev.bpeLattice.slice(0, idx),
-        ...parts,
-        ...prev.bpeLattice.slice(idx + 1),
-      ];
-      return { ...prev, bpeLattice: nextLattice };
+      const parts = prev.bpeLattice[idx].originalParts!;
+      return {
+        ...prev,
+        bpeLattice: [
+          ...prev.bpeLattice.slice(0, idx),
+          ...parts,
+          ...prev.bpeLattice.slice(idx + 1),
+        ],
+      };
     });
   }, [setTelemetry]);
 
@@ -558,47 +732,59 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     setZoomLevel((prev) => (prev === 1 ? 1.1 : prev === 1.1 ? 2 : 1));
   }, []);
 
-  /** Export current frame tensors & CTC lattice as JSON */
+  /** Export real active audio/ONNX telemetry as JSON */
   const exportTelemetryJson = useCallback(() => {
+    if (telemetry.sourceMode === 'empty') {
+      setStatusMessage('Nothing to export — record or upload audio first');
+      return;
+    }
     const payload = {
       exportedAt: new Date().toISOString(),
       repository: 'maceip/inherent',
       sourceMode: telemetry.sourceMode,
       sourceLabel: telemetry.sourceLabel,
+      durationSec: telemetry.bufferDurationSec,
+      sampleRate: telemetry.sampleRate,
       onnxProvider: onnxStatus.provider,
+      onnxModelVersion: onnxStatus.modelVersion,
       activeTab,
-      activeBlock: `Block ${String(activeBlockIndex + 1).padStart(2, '0')}`,
-      activeEncoderFrame,
       activeMelFrame,
-      encoderShape: [1, telemetry.encoderFrames, telemetry.dModel],
+      activeEncoderFrame,
+      activeFrameRmsDb: telemetry.frameRmsDb[activeMelFrame] ?? null,
       encoderLatencyMs: telemetry.encoderLatencyMs,
-      residualNorms: activeBlock.residualNorms,
-      liveWeightMatrix8x8,
-      conv2dKernelMatrix8x10,
-      bpeLattice: telemetry.bpeLattice.map(({ originalParts: _omit, ...rest }) => rest),
       intentScores: telemetry.intentScores,
+      bpeLattice: telemetry.bpeLattice.map(({ originalParts: _omit, ...rest }) => rest),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `inherent-conformer-frame-${activeEncoderFrame}-block-${String(activeBlockIndex + 1).padStart(2, '0')}.json`;
+    a.download = `inherent-telemetry-frame-${activeMelFrame}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setStatusMessage(`Exported telemetry JSON for Frame ${activeEncoderFrame}`);
-  }, [
-    telemetry,
-    onnxStatus.provider,
-    activeTab,
-    activeBlockIndex,
-    activeEncoderFrame,
-    activeMelFrame,
-    activeBlock,
-    liveWeightMatrix8x8,
-    conv2dKernelMatrix8x10,
-  ]);
+    setStatusMessage(`Exported telemetry JSON for Mel Frame ${activeMelFrame}`);
+  }, [telemetry, onnxStatus.provider, onnxStatus.modelVersion, activeTab, activeMelFrame, activeEncoderFrame]);
 
-  // Global keyboard shortcuts (Space = Play/Pause, Left/Right = step 40ms, Shift+Arrow = step 10ms)
+  // Cleanup audio & mic on unmount
+  useEffect(() => {
+    return () => {
+      stopAudioSource();
+      if (micInferTimerRef.current !== null) {
+        window.clearInterval(micInferTimerRef.current);
+      }
+      if (micStreamRef.current) {
+        micStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      if (micCtxRef.current) {
+        void micCtxRef.current.close();
+      }
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close();
+      }
+    };
+  }, [stopAudioSource]);
+
+  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -610,7 +796,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       }
       if (e.code === 'Space') {
         e.preventDefault();
-        togglePlay();
+        void togglePlay();
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();
         stepFrame(1, e.shiftKey ? '10ms' : '40ms');
@@ -624,22 +810,18 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   }, [togglePlay, stepFrame]);
 
   return {
-    // Core Conformer tensor buffers requested by spec
     pcmSamples: telemetry.pcmSamples,
     melSpectrogram: telemetry.melSpectrogram,
     subsampledFrames: telemetry.subsampledFrames,
     macaronBlocks: telemetry.macaronBlocks,
     ctcSpikes: telemetry.ctcSpikes,
     bpeLattice: telemetry.bpeLattice,
-    // Complete structured telemetry & ONNX Runtime Web status
     telemetry,
+    hasAudio,
     onnxStatus,
     onnxPreference,
     setOnnxPreference,
     activeBlock,
-    liveWeightMatrix8x8,
-    conv2dKernelMatrix8x10,
-    // Playhead & transport state
     activeTab,
     setActiveTab,
     activeBlockIndex,
@@ -653,7 +835,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     activeEncoderFrame,
     activeMelFrame,
     playbackRate,
-    setPlaybackRate,
+    setPlaybackRate: handleSetPlaybackRate,
     zoomLevel,
     setZoomLevel,
     cycleZoomLevel,
@@ -662,8 +844,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     showOverlays,
     setShowOverlays,
     loopEnabled,
-    setLoopEnabled,
-    // Tab 4 CTC/BPE controls
+    setLoopEnabled: handleSetLoopEnabled,
     hideBlankBaseline,
     toggleHideBlank: () => setHideBlankBaseline((v) => !v),
     beamWidth,
@@ -672,15 +853,16 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     setSelectedHypothesisId,
     mergeBpeTokens,
     splitBpeToken,
-    // Actions
     togglePlay,
     stop,
     seekToProgress,
     seekToFrame,
     stepFrame,
     loadWavFile,
+    clearAudio,
     toggleMicrophone,
     isMicActive,
+    micInputLevel,
     statusMessage,
     exportTelemetryJson,
   };

@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { Cpu, Mic, MicOff, MoreHorizontal, Search, Upload, X } from 'lucide-react';
+import { Cpu, Mic, MicOff, MoreHorizontal, Search, Trash2, Upload, X } from 'lucide-react';
 import type { OnnxBackendPreference } from '../dsp/onnxRuntime';
 import type { ConformerInspectorController } from '../hooks/useConformerInspector';
 import { INHERENT_HEAD_ORDER, INSPECTOR_TABS } from '../types/conformer';
+import { HelpTooltip } from './HelpTooltip';
 
 interface TopNavBarProps {
   inspector: ConformerInspectorController;
@@ -22,8 +23,11 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
     searchQuery,
     setSearchQuery,
     loadWavFile,
+    clearAudio,
+    hasAudio,
     toggleMicrophone,
     isMicActive,
+    micInputLevel,
     telemetry,
     onnxStatus,
     onnxPreference,
@@ -36,6 +40,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
 
   const currentTabDef = INSPECTOR_TABS.find((t) => t.id === activeTab) ?? INSPECTOR_TABS[0];
   const dynamicTitle = currentTabDef.getTitle(activeBlockIndex);
+  const blockCount = telemetry.macaronBlocks.length;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -66,17 +71,22 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
   return (
     <header className="top-nav-bar" role="banner">
       <div className="top-nav-left">
-        <span
-          className="brand-mark"
-          style={{ '--brand-accent': currentTabDef.accentColor } as React.CSSProperties}
-          title="maceip/inherent Conformer ASR Inspector"
+        <HelpTooltip
+          title="Inherent Audio Inspector"
+          body="Browser tool for recording or uploading audio, computing real 80-bin Log-Mel spectrograms, and running maceip/inherent ONNX intent inference locally."
+          align="left"
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <rect x="2" y="2" width="6" height="6" rx="1.4" fill="var(--brand-accent)" />
-            <rect x="8" y="8" width="6" height="6" rx="1.4" fill="var(--brand-accent)" opacity="0.72" />
-            <circle cx="11" cy="5" r="2.2" fill="#34D399" />
-          </svg>
-        </span>
+          <span
+            className="brand-mark"
+            style={{ '--brand-accent': currentTabDef.accentColor } as React.CSSProperties}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="2" width="6" height="6" rx="1.4" fill="var(--brand-accent)" />
+              <rect x="8" y="8" width="6" height="6" rx="1.4" fill="var(--brand-accent)" opacity="0.72" />
+              <circle cx="11" cy="5" r="2.2" fill="#34D399" />
+            </svg>
+          </span>
+        </HelpTooltip>
 
         <h1 className="top-nav-title" title={dynamicTitle}>
           {dynamicTitle}
@@ -87,18 +97,24 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
         {INSPECTOR_TABS.map((tab, idx) => {
           const isActive = tab.id === activeTab;
           return (
-            <button
+            <HelpTooltip
               key={tab.id}
-              id={`tab-btn-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={`tab-segment ${isActive ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              title={`Tab ${idx + 1}: ${tab.shortLabel}`}
+              body={tab.tooltip}
+              align="center"
             >
-              <span className="tab-index">{idx + 1}</span>
-              <span className="tab-label">{tab.shortLabel}</span>
-            </button>
+              <button
+                id={`tab-btn-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`tab-segment ${isActive ? 'active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                <span className="tab-index">{idx + 1}</span>
+                <span className="tab-label">{tab.shortLabel}</span>
+              </button>
+            </HelpTooltip>
           );
         })}
       </nav>
@@ -112,8 +128,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter token or frame..."
-              aria-label="Search tokens or frames"
+              placeholder="Filter head or token..."
+              aria-label="Search intent heads or tokens"
               autoFocus
             />
             <button
@@ -129,33 +145,46 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
             </button>
           </div>
         ) : (
-          <button
-            id="toggle-search-btn"
-            type="button"
-            className="nav-icon-btn"
-            onClick={() => setSearchOpen(true)}
-            title="Search BPE tokens or frame indices"
-            aria-label="Search"
+          <HelpTooltip
+            title="Filter"
+            body="Search intent heads in Tab 1/4 or loaded BPE tokens."
+            align="right"
           >
-            <Search size={14} />
-          </button>
+            <button
+              id="toggle-search-btn"
+              type="button"
+              className="nav-icon-btn"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search"
+            >
+              <Search size={14} />
+            </button>
+          </HelpTooltip>
         )}
 
-        <label className="block-selector-wrap" title="Select Macaron Conformer Block (01–16)">
-          <select
-            id="block-selector"
-            className="block-selector"
-            value={activeBlockIndex}
-            onChange={(e) => setActiveBlockIndex(Number(e.target.value))}
-            aria-label="Conformer Block Selector"
+        {blockCount > 0 && (
+          <HelpTooltip
+            title="Conformer Block Selector"
+            body="Choose which extracted Macaron block from your uploaded PyTorch telemetry JSON to inspect."
+            align="right"
           >
-            {Array.from({ length: 16 }, (_, idx) => (
-              <option key={idx} value={idx}>
-                Block {String(idx + 1).padStart(2, '0')}
-              </option>
-            ))}
-          </select>
-        </label>
+            <label className="block-selector-wrap">
+              <select
+                id="block-selector"
+                className="block-selector"
+                value={activeBlockIndex}
+                onChange={(e) => setActiveBlockIndex(Number(e.target.value))}
+                aria-label="Conformer Block Selector"
+              >
+                {telemetry.macaronBlocks.map((blk, idx) => (
+                  <option key={blk.blockIndex} value={idx}>
+                    Block {String(blk.blockIndex + 1).padStart(2, '0')}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </HelpTooltip>
+        )}
 
         <input
           ref={fileInputRef}
@@ -165,48 +194,89 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
           onChange={handleFileChange}
         />
 
-        <button
-          id="wav-upload-btn"
-          type="button"
-          className="nav-action-pill"
-          onClick={() => fileInputRef.current?.click()}
-          title="Load WAV audio or Python ConformerTelemetryExtractor JSON"
+        <HelpTooltip
+          title="Upload WAV or Telemetry JSON"
+          body="Load a WAV/MP3/M4A audio file to compute its real Log-Mel spectrogram and ONNX intent scores, or load a Python ConformerTelemetryExtractor JSON for per-block layer tensors."
+          align="right"
         >
-          <Upload size={13} />
-          <span>WAV</span>
-        </button>
+          <button
+            id="wav-upload-btn"
+            type="button"
+            className="nav-action-pill"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload size={13} />
+            <span>WAV / JSON</span>
+          </button>
+        </HelpTooltip>
 
-        <button
-          id="live-mic-btn"
-          type="button"
-          className={`nav-action-pill ${isMicActive ? 'recording' : ''}`}
-          onClick={() => void toggleMicrophone()}
-          title={isMicActive ? 'Stop microphone capture' : 'Capture live microphone PCM & run ONNX'}
+        <HelpTooltip
+          title={isMicActive ? 'Stop Recording' : 'Record Microphone'}
+          body={
+            isMicActive
+              ? 'Click Stop to lock your recording, then press Play (Space) to hear it back and scrub the spectrogram.'
+              : 'Click to record live audio from your microphone. Speak, then click Stop (or Play) to listen back and run ONNX inference.'
+          }
+          align="right"
         >
-          {isMicActive ? <MicOff size={13} /> : <Mic size={13} />}
-          <span>{isMicActive ? 'Stop' : 'Mic'}</span>
-        </button>
+          <button
+            id="live-mic-btn"
+            type="button"
+            className={`nav-action-pill ${isMicActive ? 'recording' : ''}`}
+            onClick={() => void toggleMicrophone()}
+          >
+            {isMicActive ? <MicOff size={13} /> : <Mic size={13} />}
+            <span>{isMicActive ? 'Stop' : 'Mic'}</span>
+            {isMicActive && (
+              <span className="mic-level-meter" aria-hidden="true">
+                <i style={{ width: `${Math.round(micInputLevel * 100)}%` }} />
+              </span>
+            )}
+          </button>
+        </HelpTooltip>
+
+        {hasAudio && !isMicActive && (
+          <HelpTooltip
+            title="Clear Audio"
+            body="Clear the current recording or uploaded audio buffer and return to the empty state."
+            align="right"
+          >
+            <button
+              id="clear-audio-btn"
+              type="button"
+              className="nav-icon-btn"
+              onClick={clearAudio}
+              aria-label="Clear audio"
+            >
+              <Trash2 size={14} />
+            </button>
+          </HelpTooltip>
+        )}
 
         <div className="nav-menu-wrap">
-          <button
-            id="onnx-runtime-pill"
-            type="button"
-            className={`nav-runtime-pill is-${runtimeClass}`}
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-expanded={menuOpen}
-            aria-label="ONNX Runtime Web backend and live 13-head intent scores"
-            title="Inspect ONNX Runtime Web backend (WebGPU/WASM) and live 13 intent heads"
+          <HelpTooltip
+            title="ONNX Runtime Web"
+            body="Click to switch between WebGPU and WASM execution providers and inspect the live 13-head ONNX model metadata."
+            align="right"
           >
-            <Cpu size={12} />
-            <span className="mono-tabular">{runtimeLabel}</span>
-          </button>
+            <button
+              id="onnx-runtime-pill"
+              type="button"
+              className={`nav-runtime-pill is-${runtimeClass}`}
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-expanded={menuOpen}
+              aria-label="ONNX Runtime Web backend and live 13-head intent scores"
+            >
+              <Cpu size={12} />
+              <span className="mono-tabular">{runtimeLabel}</span>
+            </button>
+          </HelpTooltip>
 
           <button
             type="button"
             className="nav-icon-btn desktop-only-btn"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Model metadata and options"
-            title="Model telemetry & ONNX intent heads"
           >
             <MoreHorizontal size={15} />
           </button>
@@ -245,15 +315,15 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
                   <code>{onnxStatus.modelVersion} ({onnxStatus.backbone})</code>
                 </div>
                 <div className="nav-popover-row">
-                  <span>Encoder Tensor</span>
-                  <code>[1, {telemetry.encoderFrames}, {telemetry.dModel}]</code>
+                  <span>Source</span>
+                  <code>{telemetry.sourceLabel}</code>
                 </div>
                 <div className="nav-popover-row">
                   <span>Inference Latency</span>
                   <code>
                     {onnxStatus.lastLatencyMs !== null
                       ? `${onnxStatus.lastLatencyMs.toFixed(1)}ms`
-                      : `${telemetry.encoderLatencyMs.toFixed(1)}ms`}
+                      : '—'}
                   </code>
                 </div>
               </div>
@@ -265,23 +335,26 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
               <div className="nav-popover-heads">
                 <div className="nav-popover-heads-title">
                   <span>Live 13-Head ONNX Scores</span>
-                  <span className="mono-tabular">{onnxStatus.matchedHeads.length} hit</span>
+                  <span className="mono-tabular">
+                    {hasAudio ? `${onnxStatus.matchedHeads.length} hit` : 'awaiting audio'}
+                  </span>
                 </div>
                 <div className="intent-scores-scroll">
                   {INHERENT_HEAD_ORDER.map((head) => {
-                    const score = telemetry.intentScores[head] ?? 0;
+                    const score = telemetry.intentScores[head];
                     const thresh = onnxStatus.thresholds[head] ?? 0.6;
-                    const hit = score >= thresh;
+                    const hasScore = typeof score === 'number';
+                    const hit = hasScore && score >= thresh;
                     return (
                       <div key={head} className={`intent-head-row ${hit ? 'hit' : ''}`}>
                         <div className="intent-head-top">
                           <span>{compactHeadName(head)}</span>
                           <span className="mono-tabular">
-                            {score.toFixed(2)} / {thresh.toFixed(2)}
+                            {hasScore ? `${score.toFixed(2)} / ${thresh.toFixed(2)}` : `— / ${thresh.toFixed(2)}`}
                           </span>
                         </div>
                         <div className="intent-head-bar">
-                          <i style={{ width: `${Math.min(100, Math.max(0, score * 100))}%` }} />
+                          <i style={{ width: `${hasScore ? Math.min(100, Math.max(0, score * 100)) : 0}%` }} />
                         </div>
                       </div>
                     );
