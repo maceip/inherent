@@ -1,10 +1,17 @@
 {
-  "version": "0.1.0-demo",
+  "version": "0.2.0-observable",
   "backend": "onnx",
   "artifact_format": "onnx",
-  "training_hash": "bundled-browser-demo-model",
+  "training_hash": "small-conformer-observable-export",
   "input_tensor": "mel_spectrogram",
   "output_tensor": "intent_output",
+  "observable_outputs": [
+    "intent_output",
+    "subsampled_frames",
+    "block_mhsa_weights",
+    "block_conv1d_activations",
+    "block_macaron_norms"
+  ],
   "head_order": [
     "isInteresting",
     "hasAddToListIntent",
@@ -50,24 +57,25 @@
     "has_calling_agent_intent": 0.62,
     "has_start_timer_intent": 0.58
   },
-  "artifact_size_bytes": 815,
+  "artifact_size_bytes": 3646942,
   "reports": {},
-  "notes": "Bundled static ONNX demo model for the GitHub Pages microphone interface. Replace with an exported trained Inherent model when publishing production quality scores.",
+  "notes": "Observable SmallConformer ONNX model exposing 13-head intent logits, 4x TemporalConvSubsampler frames, per-block MHSA attention matrices, K=31 depthwise Conv1D GLU activations, and Macaron residual L2 norms.",
   "config": {
     "model": {
-      "backbone": "browser_demo_energy_gate",
+      "backbone": "small_conformer",
       "num_heads": 13,
+      "hidden_size": 64,
+      "num_layers": 6,
+      "num_attention_heads": 4,
+      "conv_kernel_size": 31,
       "mel_bins": 128,
       "max_frames": 3000
     },
-    "training": {
-      "padding": "runtime_static"
-    },
     "export": {
-      "onnx_opset": 13,
-      "onnx_static_frames": 3000,
+      "onnx_opset": 17,
+      "dynamic_time_axis": true,
       "browser_padding_value": -12.0,
-      "browser_inference_window_seconds": 2.5
+      "browser_inference_window_seconds": 6.0
     }
   }
 }

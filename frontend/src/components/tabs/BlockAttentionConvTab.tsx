@@ -24,10 +24,22 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedHead, setSelectedHead] = useState<number | 'all'>('all');
 
-  // Real Macaron residual norms strictly from loaded PyTorch telemetry JSON
+  // Real per-frame Macaron residual norms (from live inherent.onnx or uploaded PyTorch JSON)
   const residualFlow = useMemo(() => {
     if (!activeBlock) return [];
-    const { ffn1, mhsa, conv1d, ffn2 } = activeBlock.residualNorms;
+    let ffn1 = activeBlock.residualNorms.ffn1;
+    let mhsa = activeBlock.residualNorms.mhsa;
+    let conv1d = activeBlock.residualNorms.conv1d;
+    let ffn2 = activeBlock.residualNorms.ffn2;
+
+    if (activeBlock.frameResidualNorms && activeBlock.frameResidualNorms.length >= (activeEncoderFrame + 1) * 4) {
+      const base = activeEncoderFrame * 4;
+      ffn1 = activeBlock.frameResidualNorms[base] ?? ffn1;
+      mhsa = activeBlock.frameResidualNorms[base + 1] ?? mhsa;
+      conv1d = activeBlock.frameResidualNorms[base + 2] ?? conv1d;
+      ffn2 = activeBlock.frameResidualNorms[base + 3] ?? ffn2;
+    }
+
     const total = ffn1 + mhsa + conv1d + ffn2 || 1;
 
     return [
@@ -60,7 +72,7 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
         variant: 'mint',
       },
     ];
-  }, [activeBlock]);
+  }, [activeBlock, activeEncoderFrame]);
 
   // Real MHSA attention arcs strictly from loaded PyTorch block weights
   const mhsaArcs = useMemo(() => {

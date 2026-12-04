@@ -51,6 +51,11 @@ def test_github_pages_serves_four_tab_conformer_inspector_without_hardcoded_demo
     assert "CONV2D SUBSAMPLING KERNEL" not in bundle_js
     assert (DOCS_DIR / "assets" / "inherent.onnx").is_file()
     assert (DOCS_DIR / "assets" / "inherent.onnx.metadata.json").is_file()
+    assert "block_mhsa_weights" in bundle_js
+    assert "block_conv1d_activations" in bundle_js
+    assert "block_macaron_norms" in bundle_js
+    assert (DOCS_DIR / "presets" / "manifest.json").is_file()
+    assert len(list((DOCS_DIR / "presets").glob("*.wav"))) == 4
 
 
 def test_browser_inspector_embeds_runtime_head_order():

@@ -154,3 +154,92 @@ class ConformerTelemetryExtractor:
         handles.append(block.attn.register_forward_hook(_attn_hook))
         handles.append(block.conv.register_forward_hook(_conv_hook))
         handles.append(block.ffn2.register_forward_hook(_ffn2_hook))
+
+
+class ObservableConformerWrapper(torch.nn.Module):
+    """ONNX-exportable wrapper around JointAudioIntentModel exposing real layer tensors.
+
+    Returns 5 real tensors from a single forward pass:
+      1. intent_output:            [B, 13] sigmoid-ready logits
+      2. subsampled_frames:        [B, T_enc, D] 4x TemporalConvSubsampler output
+      3. block_mhsa_weights:       [num_blocks, B, H, T_enc, T_enc] Softmax attention
+      4. block_conv1d_activations: [num_blocks, B, T_enc] Depthwise Conv1D GLU L2 norms
+      5. block_macaron_norms:      [num_blocks, B, T_enc, 4] FFN1/MHSA/Conv1D/FFN2 L2 norms
+    """
+
+    def __init__(self, model: JointAudioIntentModel):
+        super().__init__()
+        self.model = model
+
+    def forward(
+        self, mel_spectrogram: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        conformer = self.model.backbone
+        x, _ = conformer.subsample(mel_spectrogram, lengths=None)
+        subsampled_out = x
+        x = conformer.positional_encoding(x)
+
+        mhsa_list: list[torch.Tensor] = []
+        conv_list: list[torch.Tensor] = []
+        norm_list: list[torch.Tensor] = []
+
+        for block in conformer.layers:
+            assert isinstance(block, ConformerBlock)
+            ffn1_out = 0.5 * block.ffn1(x)
+            x = x + ffn1_out
+
+            attn_in = block.attn_norm(x)
+            attn_mod = block.attn
+            batch, time_steps, hidden = attn_in.shape
+            qkv = attn_mod.qkv(attn_in)
+            q = (
+                qkv[..., :hidden]
+                .view(batch, time_steps, attn_mod.n_heads, attn_mod.head_dim)
+                .permute(0, 2, 1, 3)
+            )
+            k = (
+                qkv[..., hidden : 2 * hidden]
+                .view(batch, time_steps, attn_mod.n_heads, attn_mod.head_dim)
+                .permute(0, 2, 1, 3)
+            )
+            v = (
+                qkv[..., 2 * hidden :]
+                .view(batch, time_steps, attn_mod.n_heads, attn_mod.head_dim)
+                .permute(0, 2, 1, 3)
+            )
+            scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(attn_mod.head_dim)
+            weights = torch.softmax(scores, dim=-1)
+            context = (
+                torch.matmul(weights, v)
+                .transpose(1, 2)
+                .contiguous()
+                .view(batch, time_steps, hidden)
+            )
+            mhsa_out = attn_mod.out(context)
+            x = x + mhsa_out
+
+            conv_out = block.conv(x, padding_mask=None)
+            x = x + conv_out
+
+            ffn2_out = 0.5 * block.ffn2(x)
+            x = block.norm(x + ffn2_out)
+
+            ffn1_norm = torch.sqrt(torch.sum(ffn1_out * ffn1_out, dim=-1) + 1e-8)
+            mhsa_norm = torch.sqrt(torch.sum(mhsa_out * mhsa_out, dim=-1) + 1e-8)
+            conv_norm = torch.sqrt(torch.sum(conv_out * conv_out, dim=-1) + 1e-8)
+            ffn2_norm = torch.sqrt(torch.sum(ffn2_out * ffn2_out, dim=-1) + 1e-8)
+
+            mhsa_list.append(weights)
+            conv_list.append(conv_norm)
+            norm_list.append(torch.stack([ffn1_norm, mhsa_norm, conv_norm, ffn2_norm], dim=-1))
+
+        encoded = conformer.norm(x)
+        pooled = self.model.attn_pool(encoded, padding_mask=None)
+        intent_output = torch.cat(
+            [self.model.interesting_head(pooled), self.model.intent_head(pooled)], dim=-1
+        )
+
+        all_mhsa = torch.stack(mhsa_list, dim=0)
+        all_conv = torch.stack(conv_list, dim=0)
+        all_norms = torch.stack(norm_list, dim=0)
+        return intent_output, subsampled_out, all_mhsa, all_conv, all_norms

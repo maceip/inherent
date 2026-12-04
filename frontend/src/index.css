@@ -2758,3 +2758,58 @@ body,
     transform: translateY(0);
   }
 }
+
+
+/* ============================================================================
+   PRESET DIAGNOSTIC CALLOUT BAR
+   ============================================================================ */
+.preset-selector {
+  max-width: 158px;
+}
+
+.preset-diagnostic-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--studio-border);
+  background: #eff6ff;
+  color: #1e3a5f;
+}
+
+.preset-diagnostic-bar.is-dark {
+  background: #17253a;
+  border-bottom-color: var(--dark-panel-border);
+  color: #dbeafe;
+}
+
+.preset-diag-tag {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #1e3a5f;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.preset-diagnostic-bar.is-dark .preset-diag-tag {
+  background: #2563eb;
+}
+
+.preset-diag-text {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .preset-diagnostic-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+  }
+}

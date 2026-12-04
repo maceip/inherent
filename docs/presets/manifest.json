@@ -1,0 +1,50 @@
+[
+  {
+    "id": "01_streaming_lookahead_lag",
+    "shortLabel": "01: Lookahead Lag",
+    "title": "Preset 1: Streaming Chunk Cutoff ('...so design a new')",
+    "defaultTab": "end-to-end",
+    "defaultPlayheadSec": 1.18,
+    "durationSec": 4.14,
+    "utterance": "Yeah, so design a new remote control and design your own controller.",
+    "failureMode": "Hard 35ms streaming chunk-boundary dropout inside 'design' starves right-context lookahead \u2014 scrub the red playhead across 00:01.18 to compare PCM drop, Log-Mel notch, and MHSA arcs.",
+    "perturbation": "chunk_boundary_dropout",
+    "audioUrl": "./presets/01_streaming_lookahead_lag.wav"
+  },
+  {
+    "id": "02_plosive_stride_erasure",
+    "shortLabel": "02: Plosive Erasure",
+    "title": "Preset 2: 4x Conv2D Plosive Drop ('stop track' vs 'top rack')",
+    "defaultTab": "stage1-subsampling",
+    "defaultPlayheadSec": 0.94,
+    "durationSec": 4.3,
+    "utterance": "Wait, stop track four immediately, then check top rack two.",
+    "failureMode": "3.2kHz 6th-order low-pass roll-off strips high-frequency /s/ and /t/ bursts in Bins 48\u201379 before 4x temporal striding compresses 4x10ms frames into 40ms blocks.",
+    "perturbation": "lowpass_plosive_smear",
+    "audioUrl": "./presets/02_plosive_stride_erasure.wav"
+  },
+  {
+    "id": "03_homophone_context_starvation",
+    "shortLabel": "03: MHSA Homophone",
+    "title": "Preset 3: MHSA Long-Range Context ('write' vs 'right')",
+    "defaultTab": "block-attention-conv",
+    "defaultPlayheadSec": 1.86,
+    "durationSec": 4.14,
+    "utterance": "Pick up the pen from the table, and write the right configuration right now.",
+    "failureMode": "180ms room reverb tail smears local Depthwise Conv1D (K=31) boundaries across identical /r a\u026a t/ homophones \u2014 inspect MHSA heads & Macaron residual L2 norms across blocks.",
+    "perturbation": "reverb_tail_injection",
+    "audioUrl": "./presets/03_homophone_context_starvation.wav"
+  },
+  {
+    "id": "04_ctc_double_spike_beam_split",
+    "shortLabel": "04: Boundary Split",
+    "title": "Preset 4: Glottal Micro-Pause ('re-sign' vs 'resign')",
+    "defaultTab": "output-ctc-lattice",
+    "defaultPlayheadSec": 1.82,
+    "durationSec": 4.47,
+    "utterance": "When we redesign the controller, we will re-sign the agreement, not resign.",
+    "failureMode": "Injected 45ms glottal micro-pause at 00:01.82 splits 're-sign' across a blank-energy gap \u2014 inspect the 13-head ONNX routing output and per-frame energy transition.",
+    "perturbation": "glottal_micro_pause",
+    "audioUrl": "./presets/04_ctc_double_spike_beam_split.wav"
+  }
+]

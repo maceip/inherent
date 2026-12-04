@@ -1,4 +1,5 @@
 import { INHERENT_HEAD_ORDER } from '../types/conformer';
+import type { MacaronBlockTelemetry } from '../types/conformer';
 import { fft } from './conformerEngine';
 
 export const ORT_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/';
@@ -35,6 +36,7 @@ export interface OnnxModelMetadata {
     };
     export?: {
       onnx_static_frames?: number;
+      dynamic_time_axis?: boolean;
       browser_padding_value?: number;
       browser_inference_window_seconds?: number;
     };
@@ -78,6 +80,13 @@ export interface LoadedOnnxRuntime {
   modelBytes: ArrayBuffer;
 }
 
+export interface OnnxLayerTelemetry {
+  encoderFrames: number;
+  dModel: number;
+  subsampledFrames: Float32Array;
+  macaronBlocks: MacaronBlockTelemetry[];
+}
+
 export interface OnnxInferenceResult {
   scores: Record<string, number>;
   thresholds: Record<string, number>;
@@ -90,6 +99,7 @@ export interface OnnxInferenceResult {
   };
   latencyMs: number;
   provider: 'webgpu' | 'wasm';
+  layerTelemetry: OnnxLayerTelemetry | null;
 }
 
 export interface OnnxRuntimeStatus {
@@ -261,17 +271,21 @@ function getOrtMelBank(numBins: number = ORT_MEL_BINS) {
   return filters;
 }
 
-/** Build [1, targetFrames, 128] float32 mel tensor matching docs/browser-demo/app.js contract */
+/** Build [1, targetFrames, 128] float32 mel tensor (dynamic T_mel for observable Conformer) */
 function buildOnnxMelTensor(pcm16k: Float32Array, metadata: OnnxModelMetadata): OrtTensor {
   const ort = getGlobalOrt();
   if (!ort) throw new Error('ONNX Runtime Web unavailable');
 
   const melBins = metadata.config?.model?.mel_bins ?? ORT_MEL_BINS;
   const maxFrames = metadata.config?.model?.max_frames ?? ORT_DEFAULT_MAX_FRAMES;
-  const targetFrames = metadata.config?.export?.onnx_static_frames ?? maxFrames;
+  const isDynamic = Boolean(metadata.config?.export?.dynamic_time_axis);
+  const rawFrames = Math.max(4, Math.ceil(pcm16k.length / ORT_HOP_SAMPLES));
+  const targetFrames = isDynamic
+    ? Math.min(400, Math.ceil(rawFrames / 4) * 4)
+    : (metadata.config?.export?.onnx_static_frames ?? maxFrames);
   const padVal = metadata.config?.export?.browser_padding_value ?? -12.0;
 
-  const actualFrames = Math.min(targetFrames, Math.max(1, Math.ceil(pcm16k.length / ORT_HOP_SAMPLES)));
+  const actualFrames = Math.min(targetFrames, rawFrames);
   const data = new Float32Array(targetFrames * melBins);
   data.fill(padVal);
 
@@ -340,9 +354,11 @@ export async function runInherentOnnxInference(
   let bestIntent: OnnxInferenceResult['topMatch'] | null = null;
   let bestOverall: OnnxInferenceResult['topMatch'] | null = null;
 
+  const isObservableLogits = Boolean(metadata.config?.export?.dynamic_time_axis);
   heads.forEach((head, idx) => {
     const rawVal = Number(outTensor?.data?.[idx] ?? 0);
-    const score = Number(Math.max(0, Math.min(1, rawVal)).toFixed(3));
+    const prob = isObservableLogits ? 1 / (1 + Math.exp(-rawVal)) : rawVal;
+    const score = Number(Math.max(0, Math.min(1, prob)).toFixed(3));
     const threshold = thresholds[head] ?? 0.6;
     const matched = score >= threshold;
     scores[head] = score;
@@ -355,6 +371,82 @@ export async function runInherentOnnxInference(
       bestIntent = candidate;
     }
   });
+
+  // Extract real intermediate Conformer layer tensors when exposed by inherent.onnx
+  let layerTelemetry: OnnxLayerTelemetry | null = null;
+  const subTensor = outputs['subsampled_frames'];
+  const mhsaTensor = outputs['block_mhsa_weights'];
+  const convTensor = outputs['block_conv1d_activations'];
+  const normsTensor = outputs['block_macaron_norms'];
+
+  if (subTensor && mhsaTensor && convTensor && normsTensor) {
+    const numBlocks = mhsaTensor.dims[0] ?? 0;
+    const numHeads = mhsaTensor.dims[2] ?? 1;
+    const tEnc = mhsaTensor.dims[3] ?? 0;
+    const dModel = subTensor.dims[2] ?? 0;
+
+    const subData =
+      subTensor.data instanceof Float32Array
+        ? new Float32Array(subTensor.data)
+        : Float32Array.from(subTensor.data as ArrayLike<number>);
+    const mhsaAll =
+      mhsaTensor.data instanceof Float32Array
+        ? mhsaTensor.data
+        : Float32Array.from(mhsaTensor.data as ArrayLike<number>);
+    const convAll =
+      convTensor.data instanceof Float32Array
+        ? convTensor.data
+        : Float32Array.from(convTensor.data as ArrayLike<number>);
+    const normsAll =
+      normsTensor.data instanceof Float32Array
+        ? normsTensor.data
+        : Float32Array.from(normsTensor.data as ArrayLike<number>);
+
+    const mhsaBlockStride = numHeads * tEnc * tEnc;
+    const convBlockStride = tEnc;
+    const normBlockStride = tEnc * 4;
+    const macaronBlocks: MacaronBlockTelemetry[] = [];
+
+    for (let b = 0; b < numBlocks; b++) {
+      const mhsaWeights = mhsaAll.slice(b * mhsaBlockStride, (b + 1) * mhsaBlockStride);
+      const conv1dActivations = convAll.slice(b * convBlockStride, (b + 1) * convBlockStride);
+      const frameResidualNorms = normsAll.slice(b * normBlockStride, (b + 1) * normBlockStride);
+
+      let sumFfn1 = 0;
+      let sumMhsa = 0;
+      let sumConv = 0;
+      let sumFfn2 = 0;
+      for (let t = 0; t < tEnc; t++) {
+        sumFfn1 += frameResidualNorms[t * 4] ?? 0;
+        sumMhsa += frameResidualNorms[t * 4 + 1] ?? 0;
+        sumConv += frameResidualNorms[t * 4 + 2] ?? 0;
+        sumFfn2 += frameResidualNorms[t * 4 + 3] ?? 0;
+      }
+      const invT = tEnc > 0 ? 1 / tEnc : 1;
+
+      macaronBlocks.push({
+        blockIndex: b,
+        numHeads,
+        mhsaWeights,
+        conv1dActivations,
+        conv1dSignedActivations: new Float32Array(conv1dActivations),
+        residualNorms: {
+          ffn1: sumFfn1 * invT,
+          mhsa: sumMhsa * invT,
+          conv1d: sumConv * invT,
+          ffn2: sumFfn2 * invT,
+        },
+        frameResidualNorms,
+      });
+    }
+
+    layerTelemetry = {
+      encoderFrames: tEnc,
+      dModel,
+      subsampledFrames: subData,
+      macaronBlocks,
+    };
+  }
 
   const topMatch =
     (bestIntent && (bestIntent as OnnxInferenceResult['topMatch']).matched ? bestIntent : null) ??
@@ -373,5 +465,6 @@ export async function runInherentOnnxInference(
     topMatch,
     latencyMs,
     provider,
+    layerTelemetry,
   };
 }

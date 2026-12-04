@@ -16,7 +16,7 @@ export interface ResidualNorms {
 }
 
 export interface MacaronBlockTelemetry {
-  blockIndex: number; // 0..15 (Block 01 .. Block 16)
+  blockIndex: number; // 0..N-1 (Block 01 .. Block N)
   numHeads: number;
   /** Flattened [num_heads, T_enc, T_enc] attention probability matrix */
   mhsaWeights: Float32Array;
@@ -24,8 +24,23 @@ export interface MacaronBlockTelemetry {
   conv1dActivations: Float32Array;
   /** Signed bipolar Conv1D GLU channel activations [T_enc] */
   conv1dSignedActivations: Float32Array;
-  /** Residual stream L2 norms for Macaron sub-layers */
+  /** Mean residual stream L2 norms for Macaron sub-layers */
   residualNorms: ResidualNorms;
+  /** Optional per-frame [T_enc * 4] Macaron L2 norms (ffn1, mhsa, conv1d, ffn2) */
+  frameResidualNorms?: Float32Array;
+}
+
+export interface DiagnosticPreset {
+  id: string;
+  shortLabel: string;
+  title: string;
+  defaultTab: InspectorTabId;
+  defaultPlayheadSec: number;
+  durationSec: number;
+  utterance: string;
+  failureMode: string;
+  perturbation: string;
+  audioUrl: string;
 }
 
 export interface BpeTokenSpan {

@@ -27,6 +27,13 @@ export const App: React.FC = () => {
           }
         />
 
+        {inspector.activePreset && (
+          <div className={`preset-diagnostic-bar ${isDarkTab ? 'is-dark' : 'is-light'}`} role="note">
+            <span className="preset-diag-tag">{inspector.activePreset.shortLabel}</span>
+            <span className="preset-diag-text">{inspector.activePreset.failureMode}</span>
+          </div>
+        )}
+
         <main className="studio-main" aria-live="polite">
           {inspector.activeTab === 'end-to-end' && <EndToEndFlowTab inspector={inspector} />}
           {inspector.activeTab === 'stage1-subsampling' && (

@@ -18,6 +18,7 @@ import type {
 import type {
   ConformerModelPayload,
   ConformerTelemetryData,
+  DiagnosticPreset,
   InspectorTabId,
   PlaybackRate,
   ZoomLevel,
@@ -101,6 +102,14 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   const [micInputLevel, setMicInputLevel] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string>('');
 
+  // Diagnostic preset captures loaded from ./presets/manifest.json
+  const [presets, setPresets] = useState<DiagnosticPreset[]>([]);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const activePreset = useMemo(
+    () => presets.find((p) => p.id === activePresetId) ?? null,
+    [presets, activePresetId],
+  );
+
   // WebAudio playback & mic refs
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
@@ -161,6 +170,14 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
           ...prev,
           intentScores: result.scores,
           encoderLatencyMs: result.latencyMs,
+          ...(result.layerTelemetry
+            ? {
+                encoderFrames: result.layerTelemetry.encoderFrames,
+                dModel: result.layerTelemetry.dModel,
+                subsampledFrames: result.layerTelemetry.subsampledFrames,
+                macaronBlocks: result.layerTelemetry.macaronBlocks,
+              }
+            : {}),
         }));
       } catch (err) {
         setOnnxStatus((prev) => ({
@@ -397,6 +414,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     );
     telemetryRef.current = nextTelemetry;
     setTelemetry(nextTelemetry);
+    setActivePresetId(null);
     setCurrentTime(0);
     setStatusMessage(
       `Recorded ${nextTelemetry.bufferDurationSec.toFixed(2)}s — press Play to listen or scrub the timeline`,
@@ -511,11 +529,98 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     stopAudioSource();
     setIsPlaying(false);
     setCurrentTime(0);
+    setActivePresetId(null);
     const empty = createEmptyTelemetry();
     telemetryRef.current = empty;
     setLocalTelemetry(empty);
     setStatusMessage('Cleared audio buffer');
   }, [stopAudioSource]);
+
+  /** Load a real diagnostic preset WAV from ./presets/, run real ONNX telemetry, and park playhead */
+  const loadPresetCapture = useCallback(
+    async (preset: DiagnosticPreset, switchTab: boolean = true) => {
+      if (isMicActive) {
+        await stopMicrophoneCapture();
+      }
+      stopAudioSource();
+      setIsPlaying(false);
+      setActivePresetId(preset.id);
+      if (switchTab) {
+        setActiveTab(preset.defaultTab);
+      }
+      setStatusMessage(`Loading ${preset.shortLabel}...`);
+      try {
+        const resp = await fetch(preset.audioUrl);
+        if (!resp.ok) {
+          throw new Error(`Preset audio fetch failed (${resp.status})`);
+        }
+        const arrayBuf = await resp.arrayBuffer();
+        const AudioCtx = getAudioContextCtor();
+        if (!AudioCtx) {
+          throw new Error('WebAudio decoding unavailable');
+        }
+        const ctx = new AudioCtx();
+        const decoded = await ctx.decodeAudioData(arrayBuf);
+        const mono = new Float32Array(decoded.length);
+        for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+          const data = decoded.getChannelData(ch);
+          for (let i = 0; i < data.length; i++) {
+            mono[i] += data[i] / decoded.numberOfChannels;
+          }
+        }
+        await ctx.close();
+
+        const nextTelemetry = buildTelemetryFromPcm(
+          mono,
+          decoded.sampleRate,
+          'wav',
+          preset.title,
+        );
+        telemetryRef.current = nextTelemetry;
+        setTelemetry(nextTelemetry);
+        const targetSec = Math.min(preset.defaultPlayheadSec, Math.max(0, nextTelemetry.displayDurationSec - 0.05));
+        setCurrentTime(targetSec);
+        setStatusMessage(`${preset.shortLabel} (${decoded.duration.toFixed(2)}s)`);
+        await runOnnxOnPcm(nextTelemetry.pcmSamples);
+      } catch (err) {
+        setStatusMessage(
+          `Failed to load preset: ${err instanceof Error ? err.message : 'unknown error'}`,
+        );
+      }
+    },
+    [isMicActive, stopMicrophoneCapture, stopAudioSource, setTelemetry, runOnnxOnPcm],
+  );
+
+  const selectPreset = useCallback(
+    (presetId: string) => {
+      if (!presetId) {
+        clearAudio();
+        return;
+      }
+      const target = presets.find((p) => p.id === presetId);
+      if (target) {
+        void loadPresetCapture(target, true);
+      }
+    },
+    [presets, loadPresetCapture, clearAudio],
+  );
+
+  // Load ./presets/manifest.json on mount and auto-load Preset 1 for zero-click diagnostic triage
+  const presetsLoadedRef = useRef(false);
+  useEffect(() => {
+    if (presetsLoadedRef.current || modelPayload) return;
+    presetsLoadedRef.current = true;
+    fetch('./presets/manifest.json')
+      .then((res) => (res.ok ? (res.json() as Promise<DiagnosticPreset[]>) : []))
+      .then((list) => {
+        if (!Array.isArray(list) || list.length === 0) return;
+        setPresets(list);
+        void loadPresetCapture(list[0], false);
+      })
+      .catch(() => {
+        // Offline or no presets bundled — remain cleanly in empty state
+      });
+  }, [modelPayload, loadPresetCapture]);
 
   /** Load an external WAV/audio file or Python ConformerTelemetryExtractor JSON dump */
   const loadWavFile = useCallback(
@@ -566,6 +671,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         const nextTelemetry = buildTelemetryFromPcm(mono, decoded.sampleRate, 'wav', file.name);
         telemetryRef.current = nextTelemetry;
         setTelemetry(nextTelemetry);
+        setActivePresetId(null);
         setCurrentTime(0);
         setStatusMessage(
           `Loaded ${file.name} (${decoded.duration.toFixed(2)}s @ ${decoded.sampleRate}Hz)`,
@@ -860,6 +966,10 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     stepFrame,
     loadWavFile,
     clearAudio,
+    presets,
+    activePreset,
+    activePresetId,
+    selectPreset,
     toggleMicrophone,
     isMicActive,
     micInputLevel,

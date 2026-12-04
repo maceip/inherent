@@ -25,6 +25,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
     loadWavFile,
     clearAudio,
     hasAudio,
+    presets,
+    activePresetId,
+    selectPreset,
     toggleMicrophone,
     isMicActive,
     micInputLevel,
@@ -159,6 +162,31 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
             >
               <Search size={14} />
             </button>
+          </HelpTooltip>
+        )}
+
+        {presets.length > 0 && (
+          <HelpTooltip
+            title="Diagnostic Preset Captures"
+            body="Select one of 4 real speech recordings engineered with physical DSP perturbations (chunk dropout, 3.2kHz low-pass, room reverb, glottal pause). Jumps straight to the target tab and failure frame."
+            align="right"
+          >
+            <label className="block-selector-wrap">
+              <select
+                id="preset-selector"
+                className="block-selector preset-selector"
+                value={activePresetId ?? ''}
+                onChange={(e) => selectPreset(e.target.value)}
+                aria-label="Diagnostic Preset Captures"
+              >
+                <option value="">Custom / Mic</option>
+                {presets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.shortLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
           </HelpTooltip>
         )}
 
