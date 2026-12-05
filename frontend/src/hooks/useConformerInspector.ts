@@ -418,9 +418,9 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
           : Math.min(clipDuration, rawPos);
         setCurrentTime(activePos);
 
-        // Stream real ONNX inference on the heard audio prefix pcm[0..activePos] every ~280ms
+        // Stream real ONNX inference on the heard audio prefix pcm[0..activePos] every ~360ms
         const nowMs = performance.now();
-        if (nowMs - lastStreamInferAtRef.current >= 280) {
+        if (nowMs - lastStreamInferAtRef.current >= 360) {
           const endSample = Math.min(pcm.length, Math.max(4000, Math.floor(activePos * sampleRate)));
           if (endSample >= 4000) {
             lastStreamInferAtRef.current = nowMs;
@@ -977,7 +977,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         const copy = new Float32Array(input);
         micChunksRef.current.push(copy);
 
-        // Throttle live RMS meter UI updates (~150ms) to avoid 12fps full-tree re-renders
+        // Throttle live RMS meter + elapsed timer UI updates (~150ms) with zero main-thread FFT/ONNX work
         const nowMs = performance.now();
         if (nowMs - lastMicMeterAtRef.current >= 150) {
           lastMicMeterAtRef.current = nowMs;
@@ -987,6 +987,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
           }
           const rms = Math.sqrt(sq / copy.length);
           setMicInputLevel(Math.min(1, rms * 5));
+          setCurrentTime(Math.max(0, (nowMs - micStartTimeMsRef.current) / 1000));
         }
 
         // Keep up to the most recent 15 seconds in memory
@@ -1085,29 +1086,8 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         }
       }
 
-      // Live spectrogram + ONNX updates every 900ms while recording (preserving existing tensors so UI never flashes)
-      micInferTimerRef.current = window.setInterval(() => {
-        if (!isMicActiveRef.current) return;
-        const merged = mergeMicChunks();
-        if (!merged) return;
-        const liveTel = buildTelemetryFromPcm(
-          merged,
-          micSampleRateRef.current,
-          'microphone',
-          'Live Mic (recording...)',
-        );
-        const preserved: ConformerTelemetryData = {
-          ...liveTel,
-          intentScores: telemetryRef.current.intentScores,
-          intentTimeline: telemetryRef.current.intentTimeline,
-          macaronBlocks: telemetryRef.current.macaronBlocks,
-          wordLattice: telemetryRef.current.wordLattice,
-          encoderLatencyMs: telemetryRef.current.encoderLatencyMs,
-        };
-        telemetryRef.current = preserved;
-        setTelemetry(preserved);
-        void runOnnxOnPcm(preserved.pcmSamples);
-      }, 900);
+      // Keep main thread 100% responsive during recording: no periodic full-buffer FFT or ONNX stalls.
+      // Full DSP + ONNX inference runs once immediately when the user clicks Stop or Play.
     } catch (err) {
       isMicActiveRef.current = false;
       setIsMicActive(false);
@@ -1115,7 +1095,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         err instanceof Error ? `Microphone error: ${err.message}` : 'Microphone permission denied',
       );
     }
-  }, [stopMicrophoneCapture, stopAudioSource, mergeMicChunks, setTelemetry, runOnnxOnPcm]);
+  }, [stopMicrophoneCapture, stopAudioSource, setTelemetry]);
 
   /** Tab 4 interactive BPE Merge (only operates on real loaded BPE tokens) */
   const mergeBpeTokens = useCallback(() => {
