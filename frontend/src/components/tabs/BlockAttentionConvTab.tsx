@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Upload } from 'lucide-react';
+import { Mic, Play } from 'lucide-react';
 import type { ConformerInspectorController } from '../../hooks/useConformerInspector';
 import { HelpTooltip } from '../HelpTooltip';
 import { PlayheadScrubber } from '../PlayheadScrubber';
@@ -10,6 +10,7 @@ interface BlockAttentionConvTabProps {
 
 export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ inspector }) => {
   const {
+    hasAudio,
     telemetry,
     activeBlock,
     activeBlockIndex,
@@ -18,11 +19,11 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
     progress,
     seekToProgress,
     showOverlays,
-    loadWavFile,
+    togglePlay,
+    toggleMicrophone,
   } = inspector;
 
   const convCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedHead, setSelectedHead] = useState<number | 'all'>('all');
 
   // Real per-frame Macaron residual norms (from live inherent.onnx or uploaded PyTorch JSON)
@@ -169,37 +170,22 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
   if (!activeBlock) {
     return (
       <div className="workspace-stage light-studio block-attention-stage">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          className="sr-only"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void loadWavFile(f);
-            e.target.value = '';
-          }}
-        />
         <div className="dark-empty-state">
           <div className="dark-empty-header">
-            <h2>No Encoder Block Tensors Yet</h2>
-            <HelpTooltip
-              title="Live Observable Conformer Tensors"
-              body="Press Play on any audio clip or demo preset to populate real MHSA attention weights, Depthwise Conv1D activations, and Macaron residual norms directly from inherent.onnx."
-              align="center"
-            />
+            <h2>{hasAudio ? 'Ready to Inspect Encoder Layers' : 'No Audio Loaded'}</h2>
           </div>
           <p>
-            Press <strong>Play</strong> on a clip to run live <code>inherent.onnx</code> encoder
-            inference, or upload a PyTorch telemetry JSON file.
+            {hasAudio
+              ? 'Press Play to run live inherent.onnx inference and inspect MHSA attention, Depthwise Conv1D, and Macaron residual norms.'
+              : 'Record with your microphone or select a sample clip to inspect live Conformer encoder layers.'}
           </p>
           <button
             type="button"
             className="empty-action-btn primary"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => void (hasAudio ? togglePlay() : toggleMicrophone())}
           >
-            <Upload size={14} />
-            <span>Upload Telemetry JSON</span>
+            {hasAudio ? <Play size={14} fill="currentColor" /> : <Mic size={14} />}
+            <span>{hasAudio ? 'Play & Inspect' : 'Record Mic'}</span>
           </button>
         </div>
       </div>

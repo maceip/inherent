@@ -295,6 +295,18 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   }, [onnxPreference, runOnnxOnPcm]);
 
   const hasAudio = telemetry.pcmSamples.length > 0;
+
+  // Auto-populate real encoder block tensors whenever the user views Model Lab / Encoder tab with audio ready
+  useEffect(() => {
+    if (
+      activeTab === 'block-attention-conv' &&
+      onnxStatus.phase === 'ready' &&
+      hasAudio &&
+      telemetry.macaronBlocks.length === 0
+    ) {
+      void runOnnxOnPcm(telemetryRef.current.pcmSamples);
+    }
+  }, [activeTab, onnxStatus.phase, hasAudio, telemetry.macaronBlocks.length, runOnnxOnPcm]);
   const duration = telemetry.displayDurationSec;
   const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
 
@@ -808,10 +820,23 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     setActiveTab('block-attention-conv');
     setIsMuted(false);
     isMutedRef.current = false;
-    if (presets.length > 0 && telemetryRef.current.pcmSamples.length === 0) {
-      await loadPresetCapture(presets[0], false);
+
+    const list =
+      presets.length > 0
+        ? presets
+        : await fetch('./presets/manifest.json')
+            .then((r) => (r.ok ? (r.json() as Promise<DiagnosticPreset[]>) : []))
+            .catch(() => []);
+    if (presets.length === 0 && list.length > 0) {
+      setPresets(list);
     }
-  }, [stopAutoDemo, presets, loadPresetCapture]);
+    if (list.length > 0 && telemetryRef.current.pcmSamples.length === 0) {
+      await loadPresetCapture(list[0], false);
+    }
+    if (telemetryRef.current.pcmSamples.length > 0 && telemetryRef.current.macaronBlocks.length === 0) {
+      await runOnnxOnPcm(telemetryRef.current.pcmSamples);
+    }
+  }, [stopAutoDemo, presets, loadPresetCapture, runOnnxOnPcm]);
 
   const returnToWelcome = useCallback(() => {
     stopAutoDemo();
