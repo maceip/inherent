@@ -4357,3 +4357,85 @@ body,
     border-bottom: 1px solid #e2e8f0;
   }
 }
+
+
+/* ============================================================================
+   ALWAYS-VISIBLE FIXED FLOATING DOCK, IN-RAIL PLAY/PAUSE & COMPACT 13-HEAD GRID
+   ============================================================================ */
+.studio-main {
+  padding-bottom: 76px;
+}
+
+.morph-dock-stage {
+  position: fixed !important;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  z-index: 80;
+  padding: 0 12px;
+  pointer-events: none;
+}
+
+/* Fit Play/Pause cleanly INSIDE the 40px rail — zero outline, aligned, black Pause icon */
+.transport-play-btn.oversized-play {
+  width: 32px !important;
+  height: 32px !important;
+  margin: 0 2px !important;
+  border: none !important;
+  border-radius: 999px;
+  background-color: #10b981;
+  background-image: linear-gradient(180deg, #34d399 0%, #10b981 58%, #059669 100%);
+  color: #052e16;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+  transition:
+    border-radius 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-image 180ms ease,
+    box-shadow 180ms ease,
+    transform 120ms ease;
+}
+
+.transport-play-btn.oversized-play.playing {
+  width: 32px !important;
+  height: 32px !important;
+  margin: 0 2px !important;
+  border: none !important;
+  border-radius: 8px;
+  background-color: #ea580c;
+  background-image: linear-gradient(180deg, #ff6b2b 0%, #ea580c 55%, #c2410c 100%);
+  color: #0f172a !important;
+  box-shadow:
+    0 2px 0 #9a3412,
+    0 4px 12px rgba(234, 88, 12, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* Compact horizontal 13-head ONNX grid (no vertical page spam on desktop or mobile) */
+.output-heads-grid {
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)) !important;
+  gap: 7px !important;
+}
+
+.output-head-card {
+  padding: 7px 9px !important;
+  gap: 4px !important;
+  border-radius: 8px !important;
+}
+
+.output-head-header {
+  font-size: 11px !important;
+}
+
+.output-head-bar-wrap {
+  height: 6px !important;
+}
+
+.output-head-foot {
+  font-size: 9.5px !important;
+}
+
+@media (max-width: 640px) {
+  .output-heads-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 6px !important;
+  }
+}

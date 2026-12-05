@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { PanelLeft, Upload } from 'lucide-react';
+import React, { useState } from 'react';
+import { PanelLeft } from 'lucide-react';
 import type { ConformerInspectorController } from '../hooks/useConformerInspector';
 import { INSPECTOR_TABS } from '../types/conformer';
 import { ModePickerWindow } from './WelcomeScreen';
@@ -14,27 +14,14 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
     activeTab,
     setActiveTab,
     activeBlockIndex,
-    loadWavFile,
   } = inspector;
 
   const [modeWindowOpen, setModeWindowOpen] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isWelcome = appMode === 'welcome';
   const currentTabDef = INSPECTOR_TABS.find((t) => t.id === activeTab) ?? INSPECTOR_TABS[0];
   const dynamicTitle = isWelcome
     ? 'Inherent — On-Device Audio Intent Router'
     : currentTabDef.getTitle(activeBlockIndex);
-
-  const modeButtonLabel =
-    appMode === 'demo' ? 'Demo' : appMode === 'debug' ? 'Debugger' : 'Model Lab';
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      void loadWavFile(file);
-    }
-    e.target.value = '';
-  };
 
   return (
     <header className="top-nav-bar" role="banner">
@@ -44,13 +31,12 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
             <button
               id="top-mode-switcher-btn"
               type="button"
-              className={`nav-action-pill mode-trigger-btn ${modeWindowOpen ? 'active' : ''}`}
+              className={`nav-icon-btn mode-trigger-btn ${modeWindowOpen ? 'active' : ''}`}
               onClick={() => setModeWindowOpen((v) => !v)}
               aria-expanded={modeWindowOpen}
-              aria-label="Open mode switcher window"
+              aria-label="Switch workspace mode"
             >
-              <PanelLeft size={13} />
-              <span>{modeButtonLabel}</span>
+              <PanelLeft size={15} />
             </button>
 
             {modeWindowOpen && (
@@ -112,28 +98,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
         </nav>
       )}
 
-      <div className="top-nav-right">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="audio/wav,audio/*,.json,application/json"
-          className="sr-only"
-          onChange={handleFileChange}
-        />
-
-        {!isWelcome && (
-          <button
-            id="wav-upload-btn"
-            type="button"
-            className="nav-action-pill"
-            onClick={() => fileInputRef.current?.click()}
-            aria-label="Upload WAV or JSON"
-          >
-            <Upload size={13} />
-            <span>WAV</span>
-          </button>
-        )}
-      </div>
+      <div className="top-nav-right" />
     </header>
   );
 };

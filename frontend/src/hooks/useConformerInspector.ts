@@ -760,11 +760,16 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
     const runStep = async (index: number) => {
       if (!autoDemoRunningRef.current) return;
-      const preset = list[index % list.length];
+      if (index >= list.length) {
+        stopAutoDemo();
+        setStatusMessage('Demo complete — click any sample or record with Mic');
+        return;
+      }
+      const preset = list[index];
       await loadPresetCapture(preset, false);
       if (!autoDemoRunningRef.current) return;
       await startPlaybackFrom(0, 1, telemetryRef.current.pcmSamples, telemetryRef.current.sampleRate);
-      const waitMs = Math.max(3200, Math.round((telemetryRef.current.bufferDurationSec + 1.1) * 1000));
+      const waitMs = Math.max(4800, Math.round((telemetryRef.current.bufferDurationSec + 2.4) * 1000));
       autoDemoTimerRef.current = window.setTimeout(() => {
         if (autoDemoRunningRef.current) {
           void runStep(index + 1);
@@ -1122,6 +1127,49 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     setZoomLevel((prev) => (prev === 1 ? 1.1 : prev === 1.1 ? 2 : 1));
   }, []);
 
+  /** Encode active 16kHz mono PCM as a real 16-bit RIFF WAV file and trigger download */
+  const exportAudioWav = useCallback(() => {
+    const pcm = telemetryRef.current.pcmSamples;
+    const sr = telemetryRef.current.sampleRate || 16000;
+    if (pcm.length === 0) {
+      setStatusMessage('No audio to export');
+      return;
+    }
+    const dataBytes = pcm.length * 2;
+    const buf = new ArrayBuffer(44 + dataBytes);
+    const view = new DataView(buf);
+    const writeStr = (off: number, s: string) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataBytes, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, sr, true);
+    view.setUint32(28, sr * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataBytes, true);
+    let offset = 44;
+    for (let i = 0; i < pcm.length; i++) {
+      const s = Math.max(-1, Math.min(1, pcm[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+    const blob = new Blob([buf], { type: 'audio/wav' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `inherent-audio-${Date.now()}.wav`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMessage('Exported 16kHz WAV file');
+  }, []);
+
   /** Export real active audio/ONNX telemetry as JSON */
   const exportTelemetryJson = useCallback(() => {
     if (telemetry.sourceMode === 'empty') {
@@ -1278,6 +1326,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     isWhisperRunning,
     whisperStatus,
     statusMessage,
+    exportAudioWav,
     exportTelemetryJson,
   };
 }

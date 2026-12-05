@@ -15,6 +15,7 @@ import {
   SkipForward,
   Square,
   Trash2,
+  Upload,
   Volume2,
   VolumeX,
   ZoomIn,
@@ -72,6 +73,8 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
     setGridSnap,
     showOverlays,
     setShowOverlays,
+    loadWavFile,
+    exportAudioWav,
     exportTelemetryJson,
     onnxStatus,
     onnxPreference,
@@ -83,6 +86,7 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
   const [fineStepRevealed, setFineStepRevealed] = useState(false);
   const longPressTimerRef = useRef<number | null>(null);
   const didLongPressRef = useRef(false);
+  const dockFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isLayoutModified = zoomLevel !== 1 || !gridSnap || !showOverlays;
   const showZoomPill =
@@ -168,9 +172,9 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isPlaying ? (
-              <Pause size={18} fill="currentColor" strokeWidth={2.4} />
+              <Pause size={15} fill="currentColor" strokeWidth={2.4} />
             ) : (
-              <Play size={18} fill="currentColor" strokeWidth={2} style={{ marginLeft: 2 }} />
+              <Play size={15} fill="currentColor" strokeWidth={2} style={{ marginLeft: 1.5 }} />
             )}
           </button>
 
@@ -391,6 +395,47 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
                 </>
               )}
 
+              <input
+                ref={dockFileInputRef}
+                type="file"
+                accept="audio/wav,audio/*,.json,application/json"
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void loadWavFile(f);
+                  e.target.value = '';
+                  setDockMenuOpen(false);
+                }}
+              />
+
+              <button
+                id="wav-upload-btn"
+                type="button"
+                className="view-toggle-row"
+                onClick={() => dockFileInputRef.current?.click()}
+              >
+                <span className="view-toggle-left">
+                  <Upload size={13} />
+                  <span>Upload WAV / JSON</span>
+                </span>
+              </button>
+
+              <button
+                id="export-wav-btn"
+                type="button"
+                className="view-toggle-row"
+                disabled={!hasAudio}
+                onClick={() => {
+                  exportAudioWav();
+                  setDockMenuOpen(false);
+                }}
+              >
+                <span className="view-toggle-left">
+                  <Download size={13} />
+                  <span>Export to WAV</span>
+                </span>
+              </button>
+
               <button
                 id="export-tensors-btn"
                 type="button"
@@ -403,7 +448,7 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
               >
                 <span className="view-toggle-left">
                   <Download size={13} />
-                  <span>Download Telemetry JSON</span>
+                  <span>Export Telemetry JSON</span>
                 </span>
               </button>
 
