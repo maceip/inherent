@@ -1,8 +1,8 @@
 {
-  "version": "0.2.0-observable",
+  "version": "1.0.0-ec2-observable",
   "backend": "onnx",
   "artifact_format": "onnx",
-  "training_hash": "small-conformer-observable-export",
+  "training_hash": "ec2-production-step-100000",
   "input_tensor": "mel_spectrogram",
   "output_tensor": "intent_output",
   "observable_outputs": [
@@ -44,27 +44,27 @@
   ],
   "default_thresholds": {
     "is_interesting": 0.57,
-    "has_add_to_list_intent": 0.55,
-    "has_term_search_query": 0.58,
-    "has_photo_query": 0.6,
-    "has_calendar_event": 0.6,
-    "has_create_doc_intent": 0.62,
+    "has_add_to_list_intent": 0.65,
+    "has_term_search_query": 0.68,
+    "has_photo_query": 0.68,
+    "has_calendar_event": 0.65,
+    "has_create_doc_intent": 0.68,
     "has_person_context": 0.56,
-    "has_event_context": 0.58,
-    "has_deep_research_intent": 0.62,
-    "has_insight_intent": 0.6,
-    "has_browsing_agent_intent": 0.62,
-    "has_calling_agent_intent": 0.62,
-    "has_start_timer_intent": 0.58
+    "has_event_context": 0.6,
+    "has_deep_research_intent": 0.68,
+    "has_insight_intent": 0.68,
+    "has_browsing_agent_intent": 0.68,
+    "has_calling_agent_intent": 0.68,
+    "has_start_timer_intent": 0.65
   },
-  "artifact_size_bytes": 3646942,
+  "artifact_size_bytes": 13994611,
   "reports": {},
-  "notes": "Observable SmallConformer ONNX model exposing 13-head intent logits, 4x TemporalConvSubsampler frames, per-block MHSA attention matrices, K=31 depthwise Conv1D GLU activations, and Macaron residual L2 norms.",
+  "notes": "Real EC2 production SmallConformer (step 100k, hidden=256, 6 layers, 4 heads, K=31) exported via ObservableConformerWrapper with dynamic QUInt8 weights for browser WebGPU/WASM.",
   "config": {
     "model": {
       "backbone": "small_conformer",
       "num_heads": 13,
-      "hidden_size": 64,
+      "hidden_size": 256,
       "num_layers": 6,
       "num_attention_heads": 4,
       "conv_kernel_size": 31,
@@ -74,6 +74,7 @@
     "export": {
       "onnx_opset": 17,
       "dynamic_time_axis": true,
+      "quantization": "dynamic_quint8",
       "browser_padding_value": -12.0,
       "browser_inference_window_seconds": 6.0
     }

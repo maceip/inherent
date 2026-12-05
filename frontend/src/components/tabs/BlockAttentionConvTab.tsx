@@ -88,7 +88,7 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
     const paths: Array<{ id: string; d: string; color: string; opacity: number; width: number }> = [];
 
     heads.forEach((h) => {
-      const color = h % 2 === 0 ? '#22D3EE' : '#E879F9';
+      const color = h % 2 === 0 ? '#0891B2' : '#9333EA';
       const rowStart = h * T * T + activeEncoderFrame * T;
       const candidates: Array<{ k: number; w: number }> = [];
       let maxW = 0;
@@ -156,8 +156,8 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
       const norm = Math.abs(acts[i]) / maxAbs;
       const barH = Math.max(2, norm * (height * 0.42));
       const x = 14 + i * stepX;
-      ctx.strokeStyle = i === activeEncoderFrame ? '#E879F9' : '#38BDF8';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = i === activeEncoderFrame ? '#DB2777' : '#2563EB';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(x, midY - barH);
       ctx.lineTo(x, midY + barH);
@@ -167,7 +167,7 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
 
   if (!activeBlock) {
     return (
-      <div className="workspace-stage dark-studio block-attention-stage">
+      <div className="workspace-stage light-studio block-attention-stage">
         <input
           ref={fileInputRef}
           type="file"
@@ -207,7 +207,7 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
   }
 
   return (
-    <div className="workspace-stage dark-studio block-attention-stage">
+    <div className="workspace-stage light-studio block-attention-stage">
       <div className="dark-panels-stack">
         <PlayheadScrubber
           progress={progress}

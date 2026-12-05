@@ -34,6 +34,8 @@ export interface DiagnosticPreset {
   id: string;
   shortLabel: string;
   title: string;
+  verdict?: 'PASS' | 'FAIL';
+  expectedHead?: string;
   defaultTab: InspectorTabId;
   defaultPlayheadSec: number;
   durationSec: number;
@@ -186,8 +188,8 @@ export const INSPECTOR_TABS: TabDefinition[] = [
     titlePrefix: 'Macaron Block',
     getTitle: (blockIndex: number) =>
       `Conformer Block ${String(blockIndex + 1).padStart(2, '0')}: Multi-Head Self-Attention & Depthwise Conv1D`,
-    tooltip: 'Inspect per-block MHSA attention weights, Depthwise Conv1D activations, and Macaron residual norms from an exported PyTorch telemetry JSON.',
-    theme: 'dark',
+    tooltip: 'Inspect per-block MHSA attention weights, Depthwise Conv1D activations, and Macaron residual norms from live ONNX inference.',
+    theme: 'light',
     accentColor: '#F97316',
   },
   {

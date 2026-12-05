@@ -63,6 +63,8 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   // ONNX Runtime Web (WebGPU -> WASM fallback) state
   const onnxRuntimeRef = useRef<LoadedOnnxRuntime | null>(null);
+  const onnxBusyRef = useRef<boolean>(false);
+  const onnxPendingPcmRef = useRef<Float32Array | null>(null);
   const [onnxPreference, setOnnxPreference] = useState<OnnxBackendPreference>('auto');
   const [onnxStatus, setOnnxStatus] = useState<OnnxRuntimeStatus>(() => ({
     phase: 'loading',
@@ -148,42 +150,60 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     return audioCtxRef.current;
   }, []);
 
-  /** Execute real ONNX Runtime Web inference on 16kHz PCM if runtime is ready and audio exists */
+  /** Execute real ONNX Runtime Web inference on 16kHz PCM, serialized so session.run() never collides */
   const runOnnxOnPcm = useCallback(
     async (pcm16k: Float32Array, runtimeOverride?: LoadedOnnxRuntime | null) => {
       if (pcm16k.length === 0) return;
       const runtime = runtimeOverride ?? onnxRuntimeRef.current;
       if (!runtime) return;
+
+      if (onnxBusyRef.current) {
+        onnxPendingPcmRef.current = pcm16k;
+        return;
+      }
+
+      onnxBusyRef.current = true;
+      let nextPcm: Float32Array | null = pcm16k;
       try {
-        const result = await runInherentOnnxInference(runtime, pcm16k);
-        setOnnxStatus((prev) => ({
-          ...prev,
-          phase: 'ready',
-          provider: result.provider,
-          lastLatencyMs: result.latencyMs,
-          matchedHeads: result.matchedHeads,
-          topMatch: result.topMatch,
-          thresholds: result.thresholds,
-          errorMessage: null,
-        }));
-        setTelemetry((prev) => ({
-          ...prev,
-          intentScores: result.scores,
-          encoderLatencyMs: result.latencyMs,
-          ...(result.layerTelemetry
-            ? {
-                encoderFrames: result.layerTelemetry.encoderFrames,
-                dModel: result.layerTelemetry.dModel,
-                subsampledFrames: result.layerTelemetry.subsampledFrames,
-                macaronBlocks: result.layerTelemetry.macaronBlocks,
-              }
-            : {}),
-        }));
+        while (nextPcm) {
+          const currentPcm = nextPcm;
+          nextPcm = null;
+          onnxPendingPcmRef.current = null;
+          const result = await runInherentOnnxInference(runtime, currentPcm);
+          setOnnxStatus((prev) => ({
+            ...prev,
+            phase: 'ready',
+            provider: result.provider,
+            lastLatencyMs: result.latencyMs,
+            matchedHeads: result.matchedHeads,
+            topMatch: result.topMatch,
+            thresholds: result.thresholds,
+            errorMessage: null,
+          }));
+          setTelemetry((prev) => ({
+            ...prev,
+            intentScores: result.scores,
+            encoderLatencyMs: result.latencyMs,
+            ...(result.layerTelemetry
+              ? {
+                  encoderFrames: result.layerTelemetry.encoderFrames,
+                  dModel: result.layerTelemetry.dModel,
+                  subsampledFrames: result.layerTelemetry.subsampledFrames,
+                  macaronBlocks: result.layerTelemetry.macaronBlocks,
+                }
+              : {}),
+          }));
+          if (onnxPendingPcmRef.current) {
+            nextPcm = onnxPendingPcmRef.current;
+          }
+        }
       } catch (err) {
         setOnnxStatus((prev) => ({
           ...prev,
           errorMessage: err instanceof Error ? err.message : 'ONNX inference failed',
         }));
+      } finally {
+        onnxBusyRef.current = false;
       }
     },
     [setTelemetry],
@@ -599,7 +619,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       }
       const target = presets.find((p) => p.id === presetId);
       if (target) {
-        void loadPresetCapture(target, true);
+        void loadPresetCapture(target, false);
       }
     },
     [presets, loadPresetCapture, clearAudio],
