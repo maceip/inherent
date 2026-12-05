@@ -93,6 +93,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   const [gridSnap, setGridSnap] = useState<boolean>(true);
   const [showOverlays, setShowOverlays] = useState<boolean>(true);
   const [loopEnabled, setLoopEnabled] = useState<boolean>(false);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
 
   // Tab 4 CTC & BPE interactive controls (used only when CTC/BPE telemetry JSON is loaded)
   const [hideBlankBaseline, setHideBlankBaseline] = useState<boolean>(false);
@@ -115,6 +116,9 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   // WebAudio playback & mic refs
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const audioGainRef = useRef<GainNode | null>(null);
+  const isMutedRef = useRef<boolean>(false);
+  isMutedRef.current = isMuted;
   const playbackAnchorCtxTimeRef = useRef<number>(0);
   const playbackAnchorOffsetRef = useRef<number>(0);
   const playbackRateRef = useRef<PlaybackRate>(playbackRate);
@@ -330,7 +334,8 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       src.loop = loopEnabledRef.current;
 
       const gain = ctx.createGain();
-      gain.gain.value = 1.0;
+      gain.gain.value = isMutedRef.current ? 0 : 1.0;
+      audioGainRef.current = gain;
 
       src.connect(gain);
       gain.connect(ctx.destination);
@@ -484,6 +489,17 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     },
     [startPlaybackFrom],
   );
+
+  const toggleMute = useCallback(() => {
+    setIsMuted((prev) => {
+      const next = !prev;
+      isMutedRef.current = next;
+      if (audioGainRef.current) {
+        audioGainRef.current.gain.value = next ? 0 : 1.0;
+      }
+      return next;
+    });
+  }, []);
 
   const handleSetLoopEnabled = useCallback((updater: boolean | ((prev: boolean) => boolean)) => {
     setLoopEnabled((prev) => {
@@ -971,6 +987,8 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     setShowOverlays,
     loopEnabled,
     setLoopEnabled: handleSetLoopEnabled,
+    isMuted,
+    toggleMute,
     hideBlankBaseline,
     toggleHideBlank: () => setHideBlankBaseline((v) => !v),
     beamWidth,
