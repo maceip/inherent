@@ -180,7 +180,7 @@ export async function loadInherentOnnxModel(
   if (cachedMetadata) {
     metadata = cachedMetadata;
   } else {
-    const metaResp = await fetch(DEFAULT_ONNX_METADATA_URL);
+    const metaResp = await fetch(DEFAULT_ONNX_METADATA_URL, { cache: 'no-cache' });
     if (!metaResp.ok) {
       throw new Error(`Metadata fetch failed (${metaResp.status})`);
     }
@@ -191,7 +191,8 @@ export async function loadInherentOnnxModel(
   if (cachedModelBytes) {
     modelBytes = cachedModelBytes;
   } else {
-    const modelResp = await fetch(DEFAULT_ONNX_MODEL_URL);
+    const cacheTag = encodeURIComponent(metadata.training_hash || metadata.version || 'v1');
+    const modelResp = await fetch(`${DEFAULT_ONNX_MODEL_URL}?v=${cacheTag}`);
     if (!modelResp.ok) {
       throw new Error(`ONNX model fetch failed (${modelResp.status})`);
     }
