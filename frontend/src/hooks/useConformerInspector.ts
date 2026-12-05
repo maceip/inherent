@@ -90,6 +90,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   const [activeBlockIndex, setActiveBlockIndex] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isAutoDemoRunning, setIsAutoDemoRunning] = useState<boolean>(false);
+  const [showDemoOnboarding, setShowDemoOnboarding] = useState<boolean>(false);
   const autoDemoTimerRef = useRef<number | null>(null);
   const autoDemoRunningRef = useRef<boolean>(false);
   autoDemoRunningRef.current = isAutoDemoRunning;
@@ -509,6 +510,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   /** Toggle Play / Pause directly inside user gesture (auto-stops mic if recording) */
   const togglePlay = useCallback(async () => {
+    setShowDemoOnboarding(false);
     if (isPlayingRef.current) {
       stopAudioSource();
       setIsPlaying(false);
@@ -529,10 +531,13 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       return;
     }
 
-    await startPlaybackFrom(currentTimeRef.current, playbackRateRef.current);
+    const dur = telemetryRef.current.displayDurationSec;
+    const startAt = dur > 0 && currentTimeRef.current >= dur - 0.05 ? 0 : currentTimeRef.current;
+    await startPlaybackFrom(startAt, playbackRateRef.current);
   }, [isMicActive, stopMicrophoneCapture, startPlaybackFrom, stopAudioSource]);
 
   const stop = useCallback(() => {
+    setShowDemoOnboarding(false);
     if (autoDemoTimerRef.current !== null) {
       window.clearTimeout(autoDemoTimerRef.current);
       autoDemoTimerRef.current = null;
@@ -702,11 +707,12 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         );
       }
     },
-    [isMicActive, stopMicrophoneCapture, stopAudioSource, setTelemetry, runOnnxOnPcm],
+    [isMicActive, stopMicrophoneCapture, stopAudioSource, setTelemetry],
   );
 
   const selectPreset = useCallback(
     (presetId: string) => {
+      setShowDemoOnboarding(false);
       if (!presetId) {
         clearAudio();
         return;
@@ -744,50 +750,48 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     autoDemoRunningRef.current = false;
   }, []);
 
-  /** Enter Automated Demo Mode: mutes audio so noisy clips stay quiet, cycles through all presets live */
+  const dismissDemoOnboarding = useCallback(() => {
+    setShowDemoOnboarding(false);
+  }, []);
+
+  /** Enter Demo Mode: does NOT auto-play or loop. Loads a sample muted and spotlights the Play button for one live pass. */
   const startAutomatedDemo = useCallback(async () => {
     stopAutoDemo();
-    setAppMode('demo');
-    setActiveTab('output-ctc-lattice');
+    stopAudioSource();
+    setIsPlaying(false);
+    setLoopEnabled(false);
+    loopEnabledRef.current = false;
     setIsMuted(true);
     isMutedRef.current = true;
     if (audioGainRef.current) {
       audioGainRef.current.gain.value = 0;
     }
-    setIsAutoDemoRunning(true);
-    autoDemoRunningRef.current = true;
-
-    const list = presets.length > 0 ? presets : await fetch('./presets/manifest.json').then((r) => (r.ok ? (r.json() as Promise<DiagnosticPreset[]>) : [])).catch(() => []);
-    if (list.length === 0) {
-      setIsAutoDemoRunning(false);
-      return;
-    }
-    if (presets.length === 0) setPresets(list);
-
-    const runStep = async (index: number) => {
-      if (!autoDemoRunningRef.current) return;
-      if (index >= list.length) {
-        stopAutoDemo();
-        setStatusMessage('Demo complete — click any sample or record with Mic');
-        return;
+    setAppMode((prev) => {
+      if (prev === 'welcome') {
+        setActiveTab('output-ctc-lattice');
       }
-      const preset = list[index];
-      await loadPresetCapture(preset, false);
-      if (!autoDemoRunningRef.current) return;
-      await startPlaybackFrom(0, 1, telemetryRef.current.pcmSamples, telemetryRef.current.sampleRate);
-      const waitMs = Math.max(4800, Math.round((telemetryRef.current.bufferDurationSec + 2.4) * 1000));
-      autoDemoTimerRef.current = window.setTimeout(() => {
-        if (autoDemoRunningRef.current) {
-          void runStep(index + 1);
-        }
-      }, waitMs);
-    };
+      return 'demo';
+    });
 
-    void runStep(0);
-  }, [presets, loadPresetCapture, startPlaybackFrom, stopAutoDemo]);
+    const list =
+      presets.length > 0
+        ? presets
+        : await fetch('./presets/manifest.json')
+            .then((r) => (r.ok ? (r.json() as Promise<DiagnosticPreset[]>) : []))
+            .catch(() => []);
+    if (presets.length === 0 && list.length > 0) {
+      setPresets(list);
+    }
+    if (list.length > 0 && telemetryRef.current.pcmSamples.length === 0) {
+      await loadPresetCapture(list[0], false);
+    }
+    setShowDemoOnboarding(true);
+    setStatusMessage('Press Play to run one live ONNX pass on this view');
+  }, [presets, loadPresetCapture, stopAudioSource, stopAutoDemo]);
 
   const enterDebugMode = useCallback(async () => {
     stopAutoDemo();
+    setShowDemoOnboarding(false);
     setAppMode('debug');
     setActiveTab('end-to-end');
     setIsMuted(false);
@@ -799,6 +803,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   const enterLabMode = useCallback(async () => {
     stopAutoDemo();
+    setShowDemoOnboarding(false);
     setAppMode('lab');
     setActiveTab('block-attention-conv');
     setIsMuted(false);
@@ -810,6 +815,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   const returnToWelcome = useCallback(() => {
     stopAutoDemo();
+    setShowDemoOnboarding(false);
     stopAudioSource();
     setIsPlaying(false);
     setAppMode('welcome');
@@ -1276,6 +1282,8 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     activeBlock,
     appMode,
     isAutoDemoRunning,
+    showDemoOnboarding,
+    dismissDemoOnboarding,
     startAutomatedDemo,
     stopAutoDemo,
     enterDebugMode,

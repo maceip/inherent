@@ -80,6 +80,8 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
     onnxPreference,
     setOnnxPreference,
     statusMessage,
+    showDemoOnboarding,
+    dismissDemoOnboarding,
   } = inspector;
 
   const [dockMenuOpen, setDockMenuOpen] = useState(false);
@@ -125,11 +127,46 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
   };
 
   return (
-    <footer
-      className={`morph-dock-stage ${theme === 'dark' ? 'is-dark' : 'is-light'}`}
-      aria-label="Compact Audio Control Dock"
-    >
-      <div className="morph-dock-pill compact-dock" data-active-tab={activeTab}>
+    <>
+      {showDemoOnboarding && (
+        <div
+          className="demo-onboarding-backdrop"
+          onClick={dismissDemoOnboarding}
+          aria-hidden="true"
+        />
+      )}
+      <footer
+        className={`morph-dock-stage ${theme === 'dark' ? 'is-dark' : 'is-light'} ${showDemoOnboarding ? 'is-onboarding-active' : ''}`}
+        aria-label="Compact Audio Control Dock"
+      >
+        {showDemoOnboarding && (
+          <div
+            className="demo-spotlight-callout"
+            role="dialog"
+            aria-label="Demo Playback Walkthrough"
+          >
+            <div className="demo-spotlight-head">
+              <strong>Press Play to run one live pass</strong>
+              <button
+                type="button"
+                className="demo-spotlight-dismiss"
+                onClick={dismissDemoOnboarding}
+                aria-label="Dismiss walkthrough"
+              >
+                ×
+              </button>
+            </div>
+            <p>
+              Runs <code>inherent.onnx</code> locally on this clip and streams real-time telemetry
+              across this view. Audio starts muted and stops automatically after one pass.
+            </p>
+            <span className="demo-spotlight-arrow" aria-hidden="true" />
+          </div>
+        )}
+        <div
+          className={`morph-dock-pill compact-dock ${showDemoOnboarding ? 'is-onboarding-spotlight' : ''}`}
+          data-active-tab={activeTab}
+        >
         {/* 1. Record Mic */}
         <button
           id="live-mic-btn"
@@ -166,7 +203,7 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
           <button
             id="transport-play-pause"
             type="button"
-            className={`transport-play-btn oversized-play ${isPlaying ? 'playing' : ''}`}
+            className={`transport-play-btn oversized-play ${isPlaying ? 'playing' : ''} ${showDemoOnboarding ? 'is-spotlight-target' : ''}`}
             disabled={!hasAudio && !isMicActive}
             onClick={() => void togglePlay()}
             aria-label={isPlaying ? 'Pause' : 'Play'}
@@ -471,6 +508,7 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
           )}
         </div>
       </div>
-    </footer>
+      </footer>
+    </>
   );
 };

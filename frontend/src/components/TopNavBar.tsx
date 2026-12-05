@@ -1,22 +1,21 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { PanelLeft } from 'lucide-react';
 import type { ConformerInspectorController } from '../hooks/useConformerInspector';
 import { INSPECTOR_TABS } from '../types/conformer';
-import { ModePickerWindow } from './WelcomeScreen';
 
 interface TopNavBarProps {
   inspector: ConformerInspectorController;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
 }
 
-export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
-  const {
-    appMode,
-    activeTab,
-    setActiveTab,
-    activeBlockIndex,
-  } = inspector;
+export const TopNavBar: React.FC<TopNavBarProps> = ({
+  inspector,
+  sidebarOpen,
+  onToggleSidebar,
+}) => {
+  const { appMode, activeTab, setActiveTab, activeBlockIndex } = inspector;
 
-  const [modeWindowOpen, setModeWindowOpen] = useState(false);
   const isWelcome = appMode === 'welcome';
   const currentTabDef = INSPECTOR_TABS.find((t) => t.id === activeTab) ?? INSPECTOR_TABS[0];
   const dynamicTitle = isWelcome
@@ -27,35 +26,17 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
     <header className="top-nav-bar" role="banner">
       <div className="top-nav-left">
         {!isWelcome && (
-          <div className="mode-switcher-wrap">
-            <button
-              id="top-mode-switcher-btn"
-              type="button"
-              className={`nav-icon-btn mode-trigger-btn ${modeWindowOpen ? 'active' : ''}`}
-              onClick={() => setModeWindowOpen((v) => !v)}
-              aria-expanded={modeWindowOpen}
-              aria-label="Switch workspace mode"
-            >
-              <PanelLeft size={15} />
-            </button>
-
-            {modeWindowOpen && (
-              <>
-                <div
-                  className="mode-popover-backdrop"
-                  onClick={() => setModeWindowOpen(false)}
-                  aria-hidden="true"
-                />
-                <div className="mode-floating-popover">
-                  <ModePickerWindow
-                    inspector={inspector}
-                    variant="popover"
-                    onSelectDone={() => setModeWindowOpen(false)}
-                  />
-                </div>
-              </>
-            )}
-          </div>
+          <button
+            id="top-mode-switcher-btn"
+            type="button"
+            className={`nav-icon-btn mode-trigger-btn ${sidebarOpen ? 'active' : ''}`}
+            onClick={onToggleSidebar}
+            aria-expanded={sidebarOpen}
+            aria-controls="workspace-side-panel"
+            aria-label={sidebarOpen ? 'Hide side panel' : 'Show side panel'}
+          >
+            <PanelLeft size={15} />
+          </button>
         )}
 
         <span

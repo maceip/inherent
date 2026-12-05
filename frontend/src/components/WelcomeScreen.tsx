@@ -17,16 +17,16 @@ interface ModeItem {
 const MODES: ModeItem[] = [
   {
     id: 'demo',
-    label: 'Automated Demo',
-    tagline: 'Muted 4-sample walkthrough',
+    label: 'Interactive Demo',
+    tagline: 'Single-pass muted walkthrough',
     description:
-      'Steps automatically through 4 real speech captures (Calendar Hit, Gibberish Reject, Muffled Fail, and Start Timer) muted by default so you can watch live 13-head ONNX intent branching.',
+      'Loads a real speech sample with a quick Play spotlight — press Play to run one live ONNX pass on your current view, muted by default with no looping.',
     highlights: [
-      'Muted by default so noisy failure clips never blast speakers',
-      'Streams real prefix ONNX inference into the Intent Branch Lattice',
-      'Click any sample pill at any time to pause and inspect',
+      'Highlights Play first and explains what will happen before running',
+      'Runs one clean pass through your active view and stops automatically',
+      'Switch between 4 real speech clips (Calendar, Gibberish, Muffled, Timer)',
     ],
-    cta: 'Start Muted Demo →',
+    cta: 'Open Demo Walkthrough →',
     iconColor: 'orange',
   },
   {
@@ -79,11 +79,12 @@ export const ModePickerWindow: React.FC<ModePickerWindowProps> = ({
   const { appMode, startAutomatedDemo, enterDebugMode, enterLabMode, onnxStatus } = inspector;
   const initialFocus: ModeKey =
     appMode === 'debug' || appMode === 'lab' || appMode === 'demo' ? appMode : 'demo';
-  const [hoveredId, setHoveredId] = useState<ModeKey>(initialFocus);
+  const [selectedId, setSelectedId] = useState<ModeKey>(initialFocus);
 
-  const selected = MODES.find((m) => m.id === hoveredId) ?? MODES[0];
+  const selected = MODES.find((m) => m.id === selectedId) ?? MODES[0];
 
   const launchMode = (id: ModeKey) => {
+    setSelectedId(id);
     if (id === 'demo') void startAutomatedDemo();
     else if (id === 'debug') void enterDebugMode();
     else void enterLabMode();
@@ -93,15 +94,10 @@ export const ModePickerWindow: React.FC<ModePickerWindowProps> = ({
   return (
     <div
       className={`mode-window-card is-${variant}`}
-      role="dialog"
+      role="region"
       aria-label="Inherent Workspace Modes"
     >
       <div className="mode-window-chrome">
-        <div className="window-traffic-dots" aria-hidden="true">
-          <span className="dot red" />
-          <span className="dot amber" />
-          <span className="dot green" />
-        </div>
         <span className="mode-window-title">
           Inherent — On-Device SmallConformer Audio Intent Router
         </span>
@@ -109,7 +105,7 @@ export const ModePickerWindow: React.FC<ModePickerWindowProps> = ({
       </div>
 
       <div className="mode-window-split">
-        {/* Left Sidebar Column: 3 Mode Buttons */}
+        {/* Left Sidebar Column: 3 Mode Buttons (no hover highlight, stable fixed dimensions) */}
         <nav className="mode-sidebar-col" aria-label="Mode List">
           {MODES.map((m) => {
             const isSelected = m.id === selected.id;
@@ -120,9 +116,13 @@ export const ModePickerWindow: React.FC<ModePickerWindowProps> = ({
                 id={variant === 'landing' ? `mode-card-${m.id}` : `popover-mode-${m.id}`}
                 type="button"
                 className={`mode-list-btn ${isSelected ? 'is-focused' : ''} ${isActiveMode ? 'is-current' : ''}`}
-                onMouseEnter={() => setHoveredId(m.id)}
-                onFocus={() => setHoveredId(m.id)}
-                onClick={() => launchMode(m.id)}
+                onClick={() => {
+                  if (variant === 'landing' && selectedId !== m.id) {
+                    setSelectedId(m.id);
+                  } else {
+                    launchMode(m.id);
+                  }
+                }}
               >
                 <span className={`mode-icon-badge ${m.iconColor}`}>
                   <ModeIcon id={m.id} />
@@ -164,6 +164,56 @@ export const ModePickerWindow: React.FC<ModePickerWindowProps> = ({
             {selected.cta}
           </button>
         </div>
+      </div>
+    </div>
+  );
+};
+
+interface ModeSidebarPanelProps {
+  inspector: ConformerInspectorController;
+  onSelectDone?: () => void;
+}
+
+/** Real macOS-style docked left sidebar that smoothly pushes the workspace over */
+export const ModeSidebarPanel: React.FC<ModeSidebarPanelProps> = ({ inspector, onSelectDone }) => {
+  const { appMode, startAutomatedDemo, enterDebugMode, enterLabMode } = inspector;
+
+  const launchMode = (id: ModeKey) => {
+    if (id === 'demo') void startAutomatedDemo();
+    else if (id === 'debug') void enterDebugMode();
+    else void enterLabMode();
+    onSelectDone?.();
+  };
+
+  const currentMode = MODES.find((m) => m.id === appMode) ?? MODES[0];
+
+  return (
+    <div className="docked-sidebar-content">
+      <div className="docked-sidebar-head">Workspaces</div>
+      <nav className="docked-sidebar-nav" aria-label="Workspace Mode Switcher">
+        {MODES.map((m) => {
+          const isCurrent = appMode === m.id;
+          return (
+            <button
+              key={m.id}
+              id={`sidebar-mode-${m.id}`}
+              type="button"
+              className={`docked-mode-btn ${isCurrent ? 'is-current' : ''}`}
+              onClick={() => launchMode(m.id)}
+            >
+              <span className={`mode-icon-badge ${m.iconColor}`}>
+                <ModeIcon id={m.id} />
+              </span>
+              <span className="mode-list-text">
+                <strong>{m.label}</strong>
+                <span>{m.tagline}</span>
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+      <div className="docked-sidebar-desc">
+        <p>{currentMode.description}</p>
       </div>
     </div>
   );
