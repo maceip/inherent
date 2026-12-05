@@ -56,21 +56,28 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
 
   const runtimeLabel =
     onnxStatus.phase === 'loading'
-      ? 'ORT...'
-      : onnxStatus.provider === 'webgpu'
-        ? 'WebGPU'
-        : onnxStatus.provider === 'wasm'
-          ? 'WASM'
-          : 'DSP';
+      ? 'LOADING'
+      : onnxPreference === 'auto'
+        ? 'AUTO'
+        : onnxPreference === 'webgpu'
+          ? 'WebGPU'
+          : 'WASM';
 
   const runtimeClass =
     onnxStatus.phase === 'loading'
       ? 'loading'
-      : onnxStatus.provider === 'webgpu'
-        ? 'webgpu'
-        : onnxStatus.provider === 'wasm'
-          ? 'wasm'
-          : 'offline';
+      : onnxPreference === 'auto'
+        ? 'auto'
+        : onnxPreference === 'webgpu'
+          ? 'webgpu'
+          : 'wasm';
+
+  const runtimeTooltipBody =
+    onnxPreference === 'auto'
+      ? `Auto mode active (currently running on ${onnxStatus.provider.toUpperCase()}). Click to switch between Auto, WebGPU (GPU shaders), or WASM (CPU fallback) and inspect live 13-head scores.`
+      : onnxPreference === 'webgpu'
+        ? `WebGPU mode active (${onnxStatus.provider.toUpperCase()}). Runs ONNX on your GPU. Click to switch to Auto or WASM.`
+        : `WASM mode active (CPU WebAssembly). Useful when debugging GPU/WebGPU differences. Click to switch to Auto or WebGPU.`;
 
   return (
     <header className="top-nav-bar" role="banner">
@@ -242,17 +249,17 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
         {/* ONNX Runtime Web Backend & Metadata Popover */}
         <div className="nav-menu-wrap">
           <HelpTooltip
-            title="ONNX Runtime Web"
-            body="Click to switch between WebGPU and WASM execution providers and inspect live 13-head ONNX model metadata."
+            title={`ONNX Engine: ${runtimeLabel}`}
+            body={runtimeTooltipBody}
             align="right"
           >
             <button
               id="onnx-runtime-pill"
               type="button"
-              className={`nav-runtime-pill is-${runtimeClass}`}
+              className={`nav-runtime-pill te-keycap is-${runtimeClass}`}
               onClick={() => setOnnxMenuOpen((v) => !v)}
               aria-expanded={onnxMenuOpen}
-              aria-label="ONNX Runtime Web backend and live 13-head intent scores"
+              aria-label={`ONNX Runtime backend: ${runtimeLabel} (${onnxStatus.provider})`}
             >
               <Cpu size={12} />
               <span className="mono-tabular">{runtimeLabel}</span>
