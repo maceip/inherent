@@ -13,6 +13,7 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
     telemetry,
     activeBlock,
     activeBlockIndex,
+    setActiveBlockIndex,
     activeEncoderFrame,
     progress,
     seekToProgress,
@@ -227,7 +228,22 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
                 align="left"
               />
             </div>
-            <div className="head-filter-pills" role="group" aria-label="Attention Head Filter">
+            <div className="head-filter-pills" role="group" aria-label="Block and Attention Head Filter">
+              {telemetry.macaronBlocks.length > 1 && (
+                <select
+                  id="block-selector"
+                  className="inline-block-select"
+                  value={activeBlockIndex}
+                  onChange={(e) => setActiveBlockIndex(Number(e.target.value))}
+                  aria-label="Conformer Block Selector"
+                >
+                  {telemetry.macaronBlocks.map((blk, idx) => (
+                    <option key={blk.blockIndex} value={idx}>
+                      Block {String(blk.blockIndex + 1).padStart(2, '0')}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 type="button"
                 className={`head-pill ${selectedHead === 'all' ? 'active' : ''}`}

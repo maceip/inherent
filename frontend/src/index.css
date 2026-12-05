@@ -3540,3 +3540,95 @@ body,
   color: #082f49;
   font-weight: 700;
 }
+
+
+/* ============================================================================
+   CLEAN TOP BAR + EQUAL 4-COLUMN MOBILE TAB STRIP + INLINE BLOCK SELECTOR
+   ============================================================================ */
+.title-compact {
+  display: none;
+}
+
+.inline-block-select {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .desktop-only-engine {
+    display: none !important;
+  }
+
+  .title-full {
+    display: none;
+  }
+
+  .title-compact {
+    display: inline;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .top-nav-bar {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      'brand actions'
+      'tabs tabs';
+    align-items: center;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .top-nav-left {
+    grid-area: brand;
+    flex: none;
+  }
+
+  .top-nav-right {
+    grid-area: actions;
+    width: auto;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .top-nav-right .preset-selector {
+    max-width: 150px;
+  }
+
+  .tab-segmented-switcher {
+    grid-area: tabs;
+    order: initial;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .tab-segment {
+    height: 34px;
+    padding: 0 4px;
+    justify-content: center;
+    border-radius: 6px;
+  }
+
+  .tab-segment .tab-index {
+    display: none;
+  }
+
+  .tab-segmented-switcher .tab-label {
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+}

@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  frontend-and-onnx-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Lint and build Conformer Inspector frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Run ONNX observable inference and Pages contract tests
+        run: |
+          uv run --with pytest pytest tests/test_browser_demo_static.py tests/test_browser_onnx_e2e.py tests/test_telemetry.py
