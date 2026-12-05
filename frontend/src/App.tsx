@@ -18,10 +18,7 @@ export const App: React.FC = () => {
         <TopNavBar inspector={inspector} />
 
         {inspector.appMode === 'demo' && inspector.presets.length > 0 && (
-          <div className="demo-playlist-strip" role="region" aria-label="Automated Demo Samples">
-            <span className="demo-strip-label">
-              {inspector.isAutoDemoRunning ? 'Auto Demo (Muted):' : 'Demo Samples:'}
-            </span>
+          <div className="demo-playlist-strip" role="region" aria-label="Demo Samples">
             <div className="demo-strip-pills">
               {inspector.presets.map((p) => (
                 <button
@@ -37,15 +34,6 @@ export const App: React.FC = () => {
                 </button>
               ))}
             </div>
-            {inspector.isAutoDemoRunning && (
-              <button
-                type="button"
-                className="demo-stop-btn"
-                onClick={inspector.stopAutoDemo}
-              >
-                Stop Auto
-              </button>
-            )}
           </div>
         )}
 

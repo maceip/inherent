@@ -533,6 +533,12 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   }, [isMicActive, stopMicrophoneCapture, startPlaybackFrom, stopAudioSource]);
 
   const stop = useCallback(() => {
+    if (autoDemoTimerRef.current !== null) {
+      window.clearTimeout(autoDemoTimerRef.current);
+      autoDemoTimerRef.current = null;
+    }
+    setIsAutoDemoRunning(false);
+    autoDemoRunningRef.current = false;
     stopAudioSource();
     setIsPlaying(false);
     setCurrentTime(0);

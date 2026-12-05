@@ -4439,3 +4439,37 @@ body,
     gap: 6px !important;
   }
 }
+
+
+/* Solid-filled buttons (zero light-outline pill style) */
+.demo-sample-btn {
+  border: none !important;
+  background: #e2e8f0 !important;
+  color: #1e293b !important;
+  font-weight: 600 !important;
+}
+
+.demo-sample-btn.active {
+  background: #1e3a5f !important;
+  color: #ffffff !important;
+}
+
+.whisper-run-btn {
+  border: none !important;
+  background: #4f46e5 !important;
+  color: #ffffff !important;
+}
+
+.whisper-run-btn:hover:not(:disabled) {
+  background: #4338ca !important;
+}
+
+.ctc-action-pill {
+  border: none !important;
+  background: #1e3a5f !important;
+  color: #ffffff !important;
+}
+
+.ctc-action-pill:hover:not(:disabled) {
+  background: #274a78 !important;
+}
