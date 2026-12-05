@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { TopNavBar } from './components/TopNavBar';
 import { TransportHud } from './components/TransportHud';
 import { ModeSidebarPanel, WelcomeScreen } from './components/WelcomeScreen';
@@ -7,25 +7,15 @@ import { EndToEndFlowTab } from './components/tabs/EndToEndFlowTab';
 import { OutputCtcLatticeTab } from './components/tabs/OutputCtcLatticeTab';
 import { Stage1SubsamplingTab } from './components/tabs/Stage1SubsamplingTab';
 import { useConformerInspector } from './hooks/useConformerInspector';
-import { runReverseGenieRestore } from './utils/genieRestore';
 
 export const App: React.FC = () => {
   const inspector = useConformerInspector({ initialTab: 'end-to-end' });
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const windowRef = useRef<HTMLDivElement | null>(null);
-  const hasPlayedGenieRef = useRef(false);
   const isWelcome = inspector.appMode === 'welcome';
-
-  // Run authentic macOS reverse Genie mesh restore ONCE on initial app mount
-  useLayoutEffect(() => {
-    if (hasPlayedGenieRef.current || !windowRef.current) return;
-    hasPlayedGenieRef.current = true;
-    return runReverseGenieRestore(windowRef.current, 500);
-  }, []);
 
   return (
     <div className="studio-shell theme-light">
-      <div ref={windowRef} className="studio-window">
+      <div className="studio-window">
         <TopNavBar
           inspector={inspector}
           sidebarOpen={sidebarOpen}
@@ -33,8 +23,13 @@ export const App: React.FC = () => {
         />
 
         {isWelcome ? (
-          <main className="studio-main" aria-live="polite">
-            <WelcomeScreen inspector={inspector} />
+          <main className="studio-main welcome-host-main" aria-live="polite">
+            <div className="welcome-blurred-backdrop" aria-hidden="true">
+              <EndToEndFlowTab inspector={inspector} />
+            </div>
+            <div className="welcome-overlay-layer">
+              <WelcomeScreen inspector={inspector} />
+            </div>
           </main>
         ) : (
           <div className="studio-split-body">

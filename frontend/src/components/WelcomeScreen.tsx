@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Bug, FlaskConical, Play } from 'lucide-react';
 import type { ConformerInspectorController } from '../hooks/useConformerInspector';
+import { runReverseGenieRestore } from '../utils/genieRestore';
 
 type ModeKey = 'demo' | 'debug' | 'lab';
 
@@ -74,6 +75,15 @@ export const ModePickerWindow: React.FC<ModePickerWindowProps> = ({
   const initialFocus: ModeKey =
     appMode === 'debug' || appMode === 'lab' || appMode === 'demo' ? appMode : 'debug';
   const [selectedId, setSelectedId] = useState<ModeKey>(initialFocus);
+  const settingsCardRef = useRef<HTMLDivElement | null>(null);
+  const hasPlayedGenieRef = useRef(false);
+
+  // Run authentic reverse macOS Genie mesh restore ONLY on the launch overlay card
+  useLayoutEffect(() => {
+    if (variant !== 'landing' || hasPlayedGenieRef.current || !settingsCardRef.current) return;
+    hasPlayedGenieRef.current = true;
+    return runReverseGenieRestore(settingsCardRef.current, 500);
+  }, [variant]);
 
   const selected = MODES.find((m) => m.id === selectedId) ?? MODES[0];
 
@@ -87,6 +97,7 @@ export const ModePickerWindow: React.FC<ModePickerWindowProps> = ({
 
   return (
     <div
+      ref={settingsCardRef}
       className={`macos-settings-window is-${variant}`}
       role="region"
       aria-label="Inherent Settings and Mode Picker"
