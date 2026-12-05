@@ -18,15 +18,6 @@ export const App: React.FC = () => {
       <div className="studio-window">
         <TopNavBar inspector={inspector} />
 
-        <TransportHud
-          inspector={inspector}
-          theme={currentTab.theme}
-          compactTimecode={
-            inspector.activeTab === 'stage1-subsampling' ||
-            inspector.activeTab === 'block-attention-conv'
-          }
-        />
-
         {inspector.activePreset && (
           <div className={`preset-diagnostic-bar ${isDarkTab ? 'is-dark' : 'is-light'}`} role="note">
             <span className="preset-diag-tag">{inspector.activePreset.shortLabel}</span>
@@ -46,6 +37,8 @@ export const App: React.FC = () => {
             <OutputCtcLatticeTab inspector={inspector} />
           )}
         </main>
+
+        <TransportHud inspector={inspector} theme={currentTab.theme} />
       </div>
     </div>
   );

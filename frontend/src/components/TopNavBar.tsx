@@ -1,8 +1,18 @@
 import React, { useRef, useState } from 'react';
-import { Cpu, Mic, MicOff, MoreHorizontal, Search, Trash2, Upload, X } from 'lucide-react';
+import {
+  Cpu,
+  Download,
+  Grid,
+  Layers,
+  Search,
+  SlidersHorizontal,
+  Upload,
+  X,
+} from 'lucide-react';
 import type { OnnxBackendPreference } from '../dsp/onnxRuntime';
 import type { ConformerInspectorController } from '../hooks/useConformerInspector';
 import { INHERENT_HEAD_ORDER, INSPECTOR_TABS } from '../types/conformer';
+import type { ZoomLevel } from '../types/conformer';
 import { HelpTooltip } from './HelpTooltip';
 
 interface TopNavBarProps {
@@ -23,22 +33,26 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
     searchQuery,
     setSearchQuery,
     loadWavFile,
-    clearAudio,
     hasAudio,
     presets,
     activePresetId,
     selectPreset,
-    toggleMicrophone,
-    isMicActive,
-    micInputLevel,
     telemetry,
     onnxStatus,
     onnxPreference,
     setOnnxPreference,
+    zoomLevel,
+    setZoomLevel,
+    gridSnap,
+    setGridSnap,
+    showOverlays,
+    setShowOverlays,
+    exportTelemetryJson,
   } = inspector;
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [onnxMenuOpen, setOnnxMenuOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const currentTabDef = INSPECTOR_TABS.find((t) => t.id === activeTab) ?? INSPECTOR_TABS[0];
@@ -76,7 +90,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
       <div className="top-nav-left">
         <HelpTooltip
           title="Inherent Audio Inspector"
-          body="Browser tool for recording or uploading audio, computing real 80-bin Log-Mel spectrograms, and running maceip/inherent ONNX intent inference locally."
+          body="Browser diagnostic tool for recording or uploading audio, computing real 80-bin Log-Mel spectrograms, and running observable SmallConformer ONNX inference locally."
           align="left"
         >
           <span
@@ -168,7 +182,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
         {presets.length > 0 && (
           <HelpTooltip
             title="Diagnostic Preset Captures"
-            body="Select one of 4 real speech recordings engineered with physical DSP perturbations (chunk dropout, 3.2kHz low-pass, room reverb, glottal pause). Jumps straight to the target tab and failure frame."
+            body="Select one of 4 real speech recordings engineered with physical DSP perturbations. Jumps directly to the target tab and failure frame."
             align="right"
           >
             <label className="block-selector-wrap">
@@ -193,7 +207,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
         {blockCount > 0 && (
           <HelpTooltip
             title="Conformer Block Selector"
-            body="Choose which extracted Macaron block from your uploaded PyTorch telemetry JSON to inspect."
+            body="Choose which SmallConformer Macaron block (01–06) to inspect in Tab 1 and Tab 3."
             align="right"
           >
             <label className="block-selector-wrap">
@@ -224,7 +238,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
 
         <HelpTooltip
           title="Upload WAV or Telemetry JSON"
-          body="Load a WAV/MP3/M4A audio file to compute its real Log-Mel spectrogram and ONNX intent scores, or load a Python ConformerTelemetryExtractor JSON for per-block layer tensors."
+          body="Load a WAV/MP3/M4A file to run live ONNX telemetry, or upload a Python ConformerTelemetryExtractor JSON."
           align="right"
         >
           <button
@@ -238,61 +252,116 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
           </button>
         </HelpTooltip>
 
-        <HelpTooltip
-          title={isMicActive ? 'Stop Recording' : 'Record Microphone'}
-          body={
-            isMicActive
-              ? 'Click Stop to lock your recording, then press Play (Space) to hear it back and scrub the spectrogram.'
-              : 'Click to record live audio from your microphone. Speak, then click Stop (or Play) to listen back and run ONNX inference.'
-          }
-          align="right"
-        >
-          <button
-            id="live-mic-btn"
-            type="button"
-            className={`nav-action-pill ${isMicActive ? 'recording' : ''}`}
-            onClick={() => void toggleMicrophone()}
-          >
-            {isMicActive ? <MicOff size={13} /> : <Mic size={13} />}
-            <span>{isMicActive ? 'Stop' : 'Mic'}</span>
-            {isMicActive && (
-              <span className="mic-level-meter" aria-hidden="true">
-                <i style={{ width: `${Math.round(micInputLevel * 100)}%` }} />
-              </span>
-            )}
-          </button>
-        </HelpTooltip>
-
-        {hasAudio && !isMicActive && (
+        {/* Consolidated View Controls Popover (Zoom, Grid Snap, Side Card, Export) */}
+        <div className="nav-menu-wrap">
           <HelpTooltip
-            title="Clear Audio"
-            body="Clear the current recording or uploaded audio buffer and return to the empty state."
+            title="View & Export Options"
+            body="Adjust timeline zoom (1x/1.1x/2x), toggle 40ms grid snap, show/hide side inspector card, or export frame telemetry JSON."
             align="right"
           >
             <button
-              id="clear-audio-btn"
+              id="view-options-btn"
               type="button"
-              className="nav-icon-btn"
-              onClick={clearAudio}
-              aria-label="Clear audio"
+              className={`nav-action-pill ${viewMenuOpen ? 'active' : ''}`}
+              onClick={() => {
+                setViewMenuOpen((v) => !v);
+                setOnnxMenuOpen(false);
+              }}
+              aria-expanded={viewMenuOpen}
+              aria-label="View and export options"
             >
-              <Trash2 size={14} />
+              <SlidersHorizontal size={13} />
+              <span>View</span>
             </button>
           </HelpTooltip>
-        )}
 
+          {viewMenuOpen && (
+            <div className="nav-popover view-popover" role="dialog" aria-label="View and Export Options">
+              <div className="nav-popover-head">
+                <strong>Canvas View &amp; Export</strong>
+              </div>
+
+              <div className="view-option-section">
+                <span className="view-option-label">Timeline Zoom</span>
+                <div className="nav-popover-backends" role="group" aria-label="Timeline Zoom">
+                  {([1, 1.1, 2] as ZoomLevel[]).map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      className={`backend-pref-btn ${zoomLevel === z ? 'active' : ''}`}
+                      onClick={() => setZoomLevel(z)}
+                    >
+                      {z}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="view-toggles-list">
+                <button
+                  id="grid-snap-btn"
+                  type="button"
+                  className={`view-toggle-row ${gridSnap ? 'active' : ''}`}
+                  onClick={() => setGridSnap((v) => !v)}
+                  aria-pressed={gridSnap}
+                >
+                  <span className="view-toggle-left">
+                    <Grid size={13} />
+                    <span>40ms Grid Snap</span>
+                  </span>
+                  <span className="mono-tabular">{gridSnap ? 'ON' : 'OFF'}</span>
+                </button>
+
+                <button
+                  id="layer-overlay-btn"
+                  type="button"
+                  className={`view-toggle-row ${showOverlays ? 'active' : ''}`}
+                  onClick={() => setShowOverlays((v) => !v)}
+                  aria-pressed={showOverlays}
+                >
+                  <span className="view-toggle-left">
+                    <Layers size={13} />
+                    <span>Side Inspector Card</span>
+                  </span>
+                  <span className="mono-tabular">{showOverlays ? 'SHOWN' : 'HIDDEN'}</span>
+                </button>
+
+                <button
+                  id="export-tensors-btn"
+                  type="button"
+                  className="view-toggle-row"
+                  disabled={!hasAudio}
+                  onClick={() => {
+                    exportTelemetryJson();
+                    setViewMenuOpen(false);
+                  }}
+                >
+                  <span className="view-toggle-left">
+                    <Download size={13} />
+                    <span>Export Telemetry JSON</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ONNX Runtime Web Backend & Metadata Popover */}
         <div className="nav-menu-wrap">
           <HelpTooltip
             title="ONNX Runtime Web"
-            body="Click to switch between WebGPU and WASM execution providers and inspect the live 13-head ONNX model metadata."
+            body="Click to switch between WebGPU and WASM execution providers and inspect live 13-head ONNX model metadata."
             align="right"
           >
             <button
               id="onnx-runtime-pill"
               type="button"
               className={`nav-runtime-pill is-${runtimeClass}`}
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-expanded={menuOpen}
+              onClick={() => {
+                setOnnxMenuOpen((v) => !v);
+                setViewMenuOpen(false);
+              }}
+              aria-expanded={onnxMenuOpen}
               aria-label="ONNX Runtime Web backend and live 13-head intent scores"
             >
               <Cpu size={12} />
@@ -300,16 +369,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
             </button>
           </HelpTooltip>
 
-          <button
-            type="button"
-            className="nav-icon-btn desktop-only-btn"
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-label="Model metadata and options"
-          >
-            <MoreHorizontal size={15} />
-          </button>
-
-          {menuOpen && (
+          {onnxMenuOpen && (
             <div className="nav-popover" role="dialog" aria-label="ONNX Runtime and Model Telemetry">
               <div className="nav-popover-head">
                 <strong>maceip/inherent · ONNX</strong>
@@ -326,11 +386,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
                     className={`backend-pref-btn ${onnxPreference === pref ? 'active' : ''}`}
                     disabled={pref === 'webgpu' && !onnxStatus.hasWebGpu}
                     onClick={() => setOnnxPreference(pref)}
-                    title={
-                      pref === 'webgpu' && !onnxStatus.hasWebGpu
-                        ? 'WebGPU is not supported in this browser (WASM active)'
-                        : `Prefer ${pref.toUpperCase()} backend`
-                    }
                   >
                     {pref === 'auto' ? 'Auto' : pref === 'webgpu' ? 'WebGPU' : 'WASM'}
                   </button>
