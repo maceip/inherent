@@ -1,18 +1,13 @@
 import React, { useRef, useState } from 'react';
 import {
   Cpu,
-  Download,
-  Grid,
-  Layers,
   Search,
-  SlidersHorizontal,
   Upload,
   X,
 } from 'lucide-react';
 import type { OnnxBackendPreference } from '../dsp/onnxRuntime';
 import type { ConformerInspectorController } from '../hooks/useConformerInspector';
 import { INHERENT_HEAD_ORDER, INSPECTOR_TABS } from '../types/conformer';
-import type { ZoomLevel } from '../types/conformer';
 import { HelpTooltip } from './HelpTooltip';
 
 interface TopNavBarProps {
@@ -41,17 +36,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
     onnxStatus,
     onnxPreference,
     setOnnxPreference,
-    zoomLevel,
-    setZoomLevel,
-    gridSnap,
-    setGridSnap,
-    showOverlays,
-    setShowOverlays,
-    exportTelemetryJson,
   } = inspector;
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [onnxMenuOpen, setOnnxMenuOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -252,100 +239,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
           </button>
         </HelpTooltip>
 
-        {/* Consolidated View Controls Popover (Zoom, Grid Snap, Side Card, Export) */}
-        <div className="nav-menu-wrap">
-          <HelpTooltip
-            title="View & Export Options"
-            body="Adjust timeline zoom (1x/1.1x/2x), toggle 40ms grid snap, show/hide side inspector card, or export frame telemetry JSON."
-            align="right"
-          >
-            <button
-              id="view-options-btn"
-              type="button"
-              className={`nav-action-pill ${viewMenuOpen ? 'active' : ''}`}
-              onClick={() => {
-                setViewMenuOpen((v) => !v);
-                setOnnxMenuOpen(false);
-              }}
-              aria-expanded={viewMenuOpen}
-              aria-label="View and export options"
-            >
-              <SlidersHorizontal size={13} />
-              <span>View</span>
-            </button>
-          </HelpTooltip>
-
-          {viewMenuOpen && (
-            <div className="nav-popover view-popover" role="dialog" aria-label="View and Export Options">
-              <div className="nav-popover-head">
-                <strong>Canvas View &amp; Export</strong>
-              </div>
-
-              <div className="view-option-section">
-                <span className="view-option-label">Timeline Zoom</span>
-                <div className="nav-popover-backends" role="group" aria-label="Timeline Zoom">
-                  {([1, 1.1, 2] as ZoomLevel[]).map((z) => (
-                    <button
-                      key={z}
-                      type="button"
-                      className={`backend-pref-btn ${zoomLevel === z ? 'active' : ''}`}
-                      onClick={() => setZoomLevel(z)}
-                    >
-                      {z}x
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="view-toggles-list">
-                <button
-                  id="grid-snap-btn"
-                  type="button"
-                  className={`view-toggle-row ${gridSnap ? 'active' : ''}`}
-                  onClick={() => setGridSnap((v) => !v)}
-                  aria-pressed={gridSnap}
-                >
-                  <span className="view-toggle-left">
-                    <Grid size={13} />
-                    <span>40ms Grid Snap</span>
-                  </span>
-                  <span className="mono-tabular">{gridSnap ? 'ON' : 'OFF'}</span>
-                </button>
-
-                <button
-                  id="layer-overlay-btn"
-                  type="button"
-                  className={`view-toggle-row ${showOverlays ? 'active' : ''}`}
-                  onClick={() => setShowOverlays((v) => !v)}
-                  aria-pressed={showOverlays}
-                >
-                  <span className="view-toggle-left">
-                    <Layers size={13} />
-                    <span>Side Inspector Card</span>
-                  </span>
-                  <span className="mono-tabular">{showOverlays ? 'SHOWN' : 'HIDDEN'}</span>
-                </button>
-
-                <button
-                  id="export-tensors-btn"
-                  type="button"
-                  className="view-toggle-row"
-                  disabled={!hasAudio}
-                  onClick={() => {
-                    exportTelemetryJson();
-                    setViewMenuOpen(false);
-                  }}
-                >
-                  <span className="view-toggle-left">
-                    <Download size={13} />
-                    <span>Export Telemetry JSON</span>
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
         {/* ONNX Runtime Web Backend & Metadata Popover */}
         <div className="nav-menu-wrap">
           <HelpTooltip
@@ -357,10 +250,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
               id="onnx-runtime-pill"
               type="button"
               className={`nav-runtime-pill is-${runtimeClass}`}
-              onClick={() => {
-                setOnnxMenuOpen((v) => !v);
-                setViewMenuOpen(false);
-              }}
+              onClick={() => setOnnxMenuOpen((v) => !v)}
               aria-expanded={onnxMenuOpen}
               aria-label="ONNX Runtime Web backend and live 13-head intent scores"
             >
