@@ -219,7 +219,7 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
             id="transport-stop"
             type="button"
             className="transport-btn"
-            disabled={!hasAudio}
+            disabled={!hasAudio && !isMicActive}
             onClick={stop}
             aria-label="Stop"
           >

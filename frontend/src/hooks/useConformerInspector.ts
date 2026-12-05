@@ -112,6 +112,8 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   // Microphone recording + ASR state
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
+  const isMicActiveRef = useRef<boolean>(false);
+  const lastMicMeterAtRef = useRef<number>(0);
   const [micInputLevel, setMicInputLevel] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [isWhisperRunning, setIsWhisperRunning] = useState<boolean>(false);
@@ -302,11 +304,12 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       activeTab === 'block-attention-conv' &&
       onnxStatus.phase === 'ready' &&
       hasAudio &&
+      !isMicActive &&
       telemetry.macaronBlocks.length === 0
     ) {
       void runOnnxOnPcm(telemetryRef.current.pcmSamples);
     }
-  }, [activeTab, onnxStatus.phase, hasAudio, telemetry.macaronBlocks.length, runOnnxOnPcm]);
+  }, [activeTab, onnxStatus.phase, hasAudio, isMicActive, telemetry.macaronBlocks.length, runOnnxOnPcm]);
   const duration = telemetry.displayDurationSec;
   const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
 
@@ -455,6 +458,10 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   /** Finalize active microphone recording and return the captured telemetry */
   const stopMicrophoneCapture = useCallback(async (): Promise<ConformerTelemetryData | null> => {
+    isMicActiveRef.current = false;
+    setIsMicActive(false);
+    setMicInputLevel(0);
+
     if (speechRecRef.current) {
       try {
         speechRecRef.current.stop();
@@ -481,15 +488,14 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       micStreamRef.current = null;
     }
     if (micCtxRef.current) {
+      const ctxToClose = micCtxRef.current;
+      micCtxRef.current = null;
       try {
-        await micCtxRef.current.close();
+        await ctxToClose.close();
       } catch {
         // Ignore close error
       }
-      micCtxRef.current = null;
     }
-    setIsMicActive(false);
-    setMicInputLevel(0);
 
     const merged = mergeMicChunks();
     micChunksRef.current = [];
@@ -498,8 +504,8 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       return null;
     }
 
-    // Preserve any real Web Speech API words captured during this mic session
-    const capturedWords = telemetryRef.current.wordLattice;
+    // Preserve captured words & last ONNX tensors until final ONNX run completes (zero UI flash)
+    const prevTel = telemetryRef.current;
     const nextTelemetry = {
       ...buildTelemetryFromPcm(
         merged,
@@ -507,7 +513,11 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         'microphone',
         'Microphone Recording',
       ),
-      wordLattice: capturedWords,
+      wordLattice: prevTel.wordLattice,
+      intentScores: prevTel.intentScores,
+      intentTimeline: prevTel.intentTimeline,
+      macaronBlocks: prevTel.macaronBlocks,
+      encoderLatencyMs: prevTel.encoderLatencyMs,
     };
     telemetryRef.current = nextTelemetry;
     setTelemetry(nextTelemetry);
@@ -550,6 +560,9 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   const stop = useCallback(() => {
     setShowDemoOnboarding(false);
+    if (isMicActiveRef.current) {
+      void stopMicrophoneCapture();
+    }
     if (autoDemoTimerRef.current !== null) {
       window.clearTimeout(autoDemoTimerRef.current);
       autoDemoTimerRef.current = null;
@@ -566,7 +579,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       intentTimeline: [],
       encoderLatencyMs: null,
     }));
-  }, [stopAudioSource, setTelemetry]);
+  }, [stopMicrophoneCapture, stopAudioSource, setTelemetry]);
 
   const handleSetPlaybackRate = useCallback(
     (nextRate: PlaybackRate) => {
@@ -912,7 +925,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   /** Toggle live microphone capture -> feeds real PCM into DSP + ONNX Runtime Web */
   const toggleMicrophone = useCallback(async () => {
-    if (isMicActive) {
+    if (isMicActiveRef.current) {
       await stopMicrophoneCapture();
       return;
     }
@@ -922,6 +935,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       return;
     }
 
+    setShowDemoOnboarding(false);
     stopAudioSource();
     setIsPlaying(false);
 
@@ -958,17 +972,22 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       silentGain.gain.value = 0;
 
       processor.onaudioprocess = (ev) => {
+        if (!isMicActiveRef.current) return;
         const input = ev.inputBuffer.getChannelData(0);
         const copy = new Float32Array(input);
         micChunksRef.current.push(copy);
 
-        // Compute real live RMS input level (0..1)
-        let sq = 0;
-        for (let i = 0; i < copy.length; i++) {
-          sq += copy[i] * copy[i];
+        // Throttle live RMS meter UI updates (~150ms) to avoid 12fps full-tree re-renders
+        const nowMs = performance.now();
+        if (nowMs - lastMicMeterAtRef.current >= 150) {
+          lastMicMeterAtRef.current = nowMs;
+          let sq = 0;
+          for (let i = 0; i < copy.length; i++) {
+            sq += copy[i] * copy[i];
+          }
+          const rms = Math.sqrt(sq / copy.length);
+          setMicInputLevel(Math.min(1, rms * 5));
         }
-        const rms = Math.sqrt(sq / copy.length);
-        setMicInputLevel(Math.min(1, rms * 5));
 
         // Keep up to the most recent 15 seconds in memory
         const maxChunks = Math.ceil((ctx.sampleRate * 15) / 4096);
@@ -982,6 +1001,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       silentGain.connect(ctx.destination);
       micProcessorRef.current = processor;
 
+      isMicActiveRef.current = true;
       setIsMicActive(true);
       micStartTimeMsRef.current = performance.now();
       setStatusMessage('Recording live... speak now, then click Stop (or Play) to listen back');
@@ -1065,8 +1085,9 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         }
       }
 
-      // Live spectrogram + ONNX updates every 700ms while recording
+      // Live spectrogram + ONNX updates every 900ms while recording (preserving existing tensors so UI never flashes)
       micInferTimerRef.current = window.setInterval(() => {
+        if (!isMicActiveRef.current) return;
         const merged = mergeMicChunks();
         if (!merged) return;
         const liveTel = buildTelemetryFromPcm(
@@ -1075,16 +1096,26 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
           'microphone',
           'Live Mic (recording...)',
         );
-        telemetryRef.current = liveTel;
-        setTelemetry(liveTel);
-        void runOnnxOnPcm(liveTel.pcmSamples);
-      }, 700);
+        const preserved: ConformerTelemetryData = {
+          ...liveTel,
+          intentScores: telemetryRef.current.intentScores,
+          intentTimeline: telemetryRef.current.intentTimeline,
+          macaronBlocks: telemetryRef.current.macaronBlocks,
+          wordLattice: telemetryRef.current.wordLattice,
+          encoderLatencyMs: telemetryRef.current.encoderLatencyMs,
+        };
+        telemetryRef.current = preserved;
+        setTelemetry(preserved);
+        void runOnnxOnPcm(preserved.pcmSamples);
+      }, 900);
     } catch (err) {
+      isMicActiveRef.current = false;
+      setIsMicActive(false);
       setStatusMessage(
         err instanceof Error ? `Microphone error: ${err.message}` : 'Microphone permission denied',
       );
     }
-  }, [isMicActive, stopMicrophoneCapture, stopAudioSource, mergeMicChunks, setTelemetry, runOnnxOnPcm]);
+  }, [stopMicrophoneCapture, stopAudioSource, mergeMicChunks, setTelemetry, runOnnxOnPcm]);
 
   /** Tab 4 interactive BPE Merge (only operates on real loaded BPE tokens) */
   const mergeBpeTokens = useCallback(() => {
