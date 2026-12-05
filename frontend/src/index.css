@@ -3663,3 +3663,20 @@ body,
 .view-all-heads-link:hover {
   text-decoration: underline;
 }
+
+
+/* Viewport-clamped fixed HelpTooltip popover */
+.help-tip-popover.is-fixed {
+  position: fixed;
+  z-index: 9999;
+  width: min(248px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: none;
+  transform: none;
+}
+
+.help-tip-popover.is-fixed.is-top {
+  transform: translateY(-100%);
+}
