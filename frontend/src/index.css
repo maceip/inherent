@@ -4473,3 +4473,179 @@ body,
 .ctc-action-pill:hover:not(:disabled) {
   background: #274a78 !important;
 }
+
+/* ============================================================================
+   UI SKILLS POLISH PASS (baseline-ui + distill) ACROSS ALL 4 TABS
+   ============================================================================ */
+h1,
+h2,
+h3,
+.lane-title,
+.telemetry-card-title,
+.dark-panel-title {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+.telemetry-card-title,
+.dark-panel-title {
+  text-transform: none !important;
+  letter-spacing: -0.01em !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: #0f172a !important;
+}
+
+/* Solid primary button + clean secondary link in empty states */
+.empty-action-btn {
+  border: none !important;
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+.empty-action-btn.primary {
+  background: #1e3a5f !important;
+  color: #ffffff !important;
+}
+
+.empty-action-btn.primary:hover {
+  background: #274a78 !important;
+}
+
+.empty-action-link {
+  border: none;
+  background: transparent;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.empty-action-link:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+/* Tab 2: Stage 1 Spectrogram aligned to Tab 1 lane-card rhythm */
+.stage1-workspace .stage1-lanes-wrap {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stage1-mel-card,
+.stage1-subsampling-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 10px 12px 12px;
+}
+
+.stage1-mel-card .stage1-mel-lane {
+  border-radius: 8px;
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.stage1-subsampling-card .stage1-subsampling-lane {
+  margin-top: 8px;
+  min-height: 76px;
+  padding: 10px 0;
+  background: #f8fafc;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+/* Tab 3: Encoder solid head-pills & block selector, clean Macaron stack */
+.block-attention-stage.light-studio .head-pill,
+.inline-block-select {
+  border: none !important;
+  background: #e2e8f0 !important;
+  color: #1e293b !important;
+  font-weight: 600 !important;
+  border-radius: 7px !important;
+}
+
+.block-attention-stage.light-studio .head-pill:hover {
+  background: #cbd5e1 !important;
+}
+
+.block-attention-stage.light-studio .head-pill.active {
+  background: #1e3a5f !important;
+  color: #ffffff !important;
+}
+
+.macaron-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Tab 4: Full-width Intents tab, inline summary bar, solid segmented toggle */
+.ctc-left-pane.ctc-full-width {
+  flex: 1 1 100%;
+  border-right: none;
+}
+
+.lattice-mode-seg {
+  border: none !important;
+  background: #e2e8f0 !important;
+  padding: 3px !important;
+}
+
+.intents-grid-header {
+  margin-top: 14px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.intents-matched-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #047857;
+  background: #d1fae5;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.intents-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.intents-header-actions .ctc-action-pill {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 7px;
+}
+
+.output-head-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Respect safe-area-inset on fixed dock and reduced-motion preference */
+.morph-dock-stage {
+  bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-window.genie-open {
+    animation: none !important;
+  }
+}

@@ -47,12 +47,32 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
         threshold,
         matched: hasScore && score >= threshold,
       };
+    }).sort((a, b) => {
+      if (a.matched !== b.matched) return a.matched ? -1 : 1;
+      return (b.score ?? -1) - (a.score ?? -1);
     });
   }, [telemetry.intentScores, onnxStatus.thresholds]);
 
   const intentPoints = telemetry.intentTimeline;
   const wordNodes = telemetry.wordLattice;
   const safeDuration = Math.max(0.5, duration);
+
+  // Collision-free horizontal layout for Intent Lattice nodes
+  const intentLayout = useMemo(() => {
+    const count = intentPoints.length;
+    const minPitch = 108;
+    const padX = 58;
+    const svgWidth = Math.max(880, padX * 2 + Math.max(0, count - 1) * minPitch + 32);
+    const usableW = svgWidth - padX * 2 - 32;
+    const xs: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const timeX = padX + Math.min(1, intentPoints[i].timeSec / safeDuration) * usableW;
+      const minX = i === 0 ? padX : xs[i - 1] + minPitch;
+      xs.push(Math.max(timeX, minX));
+    }
+    const finalWidth = count > 0 ? Math.max(svgWidth, xs[count - 1] + 90) : 880;
+    return { svgWidth: finalWidth, xs };
+  }, [intentPoints, safeDuration]);
 
   return (
     <div className="workspace-stage light-studio ctc-lattice-stage">
@@ -68,8 +88,8 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
         }}
       />
 
-      {/* Left / Main Pane: Dual Branching Timeline Lattice + 13-Head ONNX Grid */}
-      <div className="ctc-left-pane">
+      {/* Full-Width Main Pane: Branching Timeline Lattice + Active-First 13-Head ONNX Grid */}
+      <div className="ctc-left-pane ctc-full-width">
         <div className="output-panel-inner">
           {/* Branching Timeline Lattice Card (Intent Lattice | Word Lattice) */}
           <section className="signal-lane lattice-card" aria-label="Branching Timeline Lattice">
@@ -77,8 +97,8 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
               <div className="lane-title-group">
                 <span className="lane-title">
                   {latticeMode === 'intent'
-                    ? 'Live Intent-Routing Branch Lattice'
-                    : 'Spoken Word Branch Lattice (ASR)'}
+                    ? 'Intent-Routing Branch Lattice'
+                    : 'Spoken Word Lattice'}
                 </span>
                 <HelpTooltip
                   title={latticeMode === 'intent' ? 'Real Intent-Routing Lattice' : 'Real Word Lattice'}
@@ -154,7 +174,8 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
                 ) : (
                   <svg
                     className="branch-lattice-svg"
-                    viewBox="0 0 880 176"
+                    style={{ minWidth: `${intentLayout.svgWidth}px` }}
+                    viewBox={`0 0 ${intentLayout.svgWidth} 172`}
                     preserveAspectRatio="xMidYMid meet"
                     aria-label="Live ONNX intent branching lattice"
                   >
@@ -168,19 +189,16 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
                     </defs>
 
                     {/* Primary Backbone Line */}
-                    <line x1="30" y1="54" x2="850" y2="54" stroke="#E2E8F0" strokeWidth="2" />
+                    <line x1="24" y1="52" x2={intentLayout.svgWidth - 24} y2="52" stroke="#E2E8F0" strokeWidth="2" />
 
                     {intentPoints.map((pt, idx) => {
-                      const x = 44 + Math.min(1, pt.timeSec / safeDuration) * 784;
-                      const prevX =
-                        idx > 0
-                          ? 44 + Math.min(1, intentPoints[idx - 1].timeSec / safeDuration) * 784
-                          : 30;
+                      const x = intentLayout.xs[idx];
+                      const prevX = idx > 0 ? intentLayout.xs[idx - 1] : 24;
                       const thresh = onnxStatus.thresholds[pt.topHead] ?? 0.65;
                       const hit = pt.topScore >= thresh;
                       const label = compactHeadName(pt.topHead);
                       const altLabel = compactHeadName(pt.runnerUpHead);
-                      const altX = Math.min(832, x + 28);
+                      const altX = Math.min(intentLayout.svgWidth - 50, x + 22);
 
                       return (
                         <g
@@ -191,43 +209,43 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
                           {/* Primary forward transition */}
                           {idx > 0 && (
                             <line
-                              x1={prevX + 18}
-                              y1="54"
-                              x2={Math.max(prevX + 20, x - 18)}
-                              y2="54"
+                              x1={prevX + 48}
+                              y1="52"
+                              x2={Math.max(prevX + 50, x - 48)}
+                              y2="52"
                               stroke={hit ? '#10B981' : '#4F46E5'}
-                              strokeWidth="2.2"
+                              strokeWidth="2"
                               markerEnd="url(#intentArrow)"
                             />
                           )}
 
                           {/* Competing runner-up downward branch */}
                           <path
-                            d={`M ${x} 66 Q ${x + 12} 102 ${altX} 120`}
+                            d={`M ${x} 68 Q ${x + 10} 98 ${altX} 116`}
                             fill="none"
                             stroke="#94A3B8"
-                            strokeWidth="1.5"
+                            strokeWidth="1.4"
                             strokeDasharray="4 3"
                             markerEnd="url(#altArrow)"
                           />
 
                           {/* Primary winning intent pill */}
                           <rect
-                            x={x - 42}
-                            y="36"
-                            width="84"
-                            height="32"
-                            rx="8"
+                            x={x - 48}
+                            y="34"
+                            width="96"
+                            height="34"
+                            rx="7"
                             fill={hit ? '#ECFDF5' : '#EEF2FF'}
                             stroke={hit ? '#10B981' : '#6366F1'}
-                            strokeWidth="1.6"
+                            strokeWidth="1.5"
                           />
-                          <text x={x} y="50" textAnchor="middle" className="lattice-node-title">
-                            {label.slice(0, 11)}
+                          <text x={x} y="49" textAnchor="middle" className="lattice-node-title">
+                            {label.length > 13 ? `${label.slice(0, 12)}…` : label}
                           </text>
                           <text
                             x={x}
-                            y="63"
+                            y="62"
                             textAnchor="middle"
                             className={`lattice-node-prob ${hit ? 'hit' : ''}`}
                           >
@@ -236,19 +254,19 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
 
                           {/* Competing runner-up pill */}
                           <rect
-                            x={altX - 38}
-                            y="122"
-                            width="76"
+                            x={altX - 44}
+                            y="118"
+                            width="88"
                             height="28"
-                            rx="7"
+                            rx="6"
                             fill="#F8FAFC"
                             stroke="#CBD5E1"
-                            strokeWidth="1.2"
+                            strokeWidth="1.1"
                           />
-                          <text x={altX} y="134" textAnchor="middle" className="lattice-alt-title">
-                            {altLabel.slice(0, 10)}
+                          <text x={altX} y="131" textAnchor="middle" className="lattice-alt-title">
+                            {altLabel.length > 12 ? `${altLabel.slice(0, 11)}…` : altLabel}
                           </text>
-                          <text x={altX} y="145" textAnchor="middle" className="lattice-alt-prob">
+                          <text x={altX} y="142" textAnchor="middle" className="lattice-alt-prob">
                             {pt.runnerUpScore.toFixed(2)}
                           </text>
                         </g>
@@ -348,20 +366,35 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
             </div>
           </section>
 
-          {/* 13-Head ONNX Intent Routing Output Grid */}
-          <div className="lane-header" style={{ marginTop: 14 }}>
+          {/* 13-Head ONNX Intent Routing Output Grid + Inline Summary */}
+          <div className="lane-header intents-grid-header">
             <div className="lane-title-group">
-              <span className="lane-title">ONNX 13-Head Intent Routing Output</span>
+              <span className="lane-title">13-Head Intent Routing</span>
               <HelpTooltip
                 title="Real Inherent ONNX Output"
-                body="Live sigmoid probabilities from inherent.onnx compared against each head's activation threshold."
+                body="Active heads are ranked first, followed by remaining heads by score. Red ticks mark each head's activation threshold."
                 align="left"
               />
+              {hasAudio && (
+                <span className="intents-matched-count mono-tabular">
+                  {onnxStatus.matchedHeads.length} / 13 active
+                </span>
+              )}
             </div>
-            <span className="lane-meta mono-tabular">
-              {onnxStatus.provider.toUpperCase()} ·{' '}
-              {onnxStatus.lastLatencyMs !== null ? `${onnxStatus.lastLatencyMs.toFixed(1)}ms` : 'idle'}
-            </span>
+            <div className="intents-header-actions">
+              <span className="lane-meta mono-tabular">
+                {onnxStatus.provider.toUpperCase()} ·{' '}
+                {onnxStatus.lastLatencyMs !== null ? `${onnxStatus.lastLatencyMs.toFixed(1)}ms` : 'idle'}
+              </span>
+              <button
+                type="button"
+                className="ctc-action-pill"
+                disabled={!hasAudio}
+                onClick={exportTelemetryJson}
+              >
+                Export JSON
+              </button>
+            </div>
           </div>
 
           {!hasAudio ? (
@@ -379,10 +412,10 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
                 </button>
                 <button
                   type="button"
-                  className="empty-action-btn"
+                  className="empty-action-link"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <Upload size={14} />
+                  <Upload size={13} />
                   <span>Upload WAV</span>
                 </button>
               </div>
@@ -411,8 +444,7 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
                     />
                   </div>
                   <div className="output-head-foot mono-tabular">
-                    <span>thresh {row.threshold.toFixed(2)}</span>
-                    <span>{row.matched ? 'ACTIVE' : 'below'}</span>
+                    <span>t {row.threshold.toFixed(2)}</span>
                   </div>
                 </div>
               ))}
@@ -420,52 +452,6 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
           )}
         </div>
       </div>
-
-      {/* Right Sidebar: Inference Summary */}
-      <aside className="ctc-right-sidebar" aria-label="Inference Summary">
-        <div className="ctc-sidebar-header">
-          <h2 className="ctc-sidebar-title">INFERENCE SUMMARY</h2>
-          <span className="ctc-sidebar-sub mono-tabular">
-            {hasAudio ? `${onnxStatus.matchedHeads.length} / 13` : '0 / 13'}
-          </span>
-        </div>
-
-        <div className="summary-meta-list">
-          <div className="summary-meta-row">
-            <span>Audio Source</span>
-            <code className="mono-tabular">{telemetry.sourceLabel}</code>
-          </div>
-          <div className="summary-meta-row">
-            <span>Duration</span>
-            <code className="mono-tabular">
-              {hasAudio ? `${telemetry.bufferDurationSec.toFixed(2)}s` : '0.00s'}
-            </code>
-          </div>
-          <div className="summary-meta-row">
-            <span>ONNX Provider</span>
-            <code className="mono-tabular">{onnxStatus.provider}</code>
-          </div>
-          <div className="summary-meta-row">
-            <span>Intent Snapshots</span>
-            <code className="mono-tabular">{intentPoints.length} frames</code>
-          </div>
-          <div className="summary-meta-row">
-            <span>ASR Words</span>
-            <code className="mono-tabular">{wordNodes.length} words</code>
-          </div>
-        </div>
-
-        <div className="summary-actions">
-          <button
-            type="button"
-            className="ctc-action-pill"
-            disabled={!hasAudio}
-            onClick={exportTelemetryJson}
-          >
-            Export Telemetry JSON
-          </button>
-        </div>
-      </aside>
     </div>
   );
 };

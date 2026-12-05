@@ -255,7 +255,7 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
               </div>
               <span className="lane-meta mono-tabular">
                 {hasAudio
-                  ? `16kHz PCM · ${telemetry.pcmSamples.length.toLocaleString()} samples · ${telemetry.bufferDurationSec.toFixed(2)}s`
+                  ? `16kHz · ${telemetry.bufferDurationSec.toFixed(2)}s`
                   : 'No audio loaded'}
               </span>
             </div>
@@ -263,7 +263,7 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
               <canvas ref={waveCanvasRef} className="full-canvas" />
               {!hasAudio && (
                 <div className="lane-empty-overlay">
-                  <p>Record with your microphone or upload a WAV file to inspect real audio.</p>
+                  <p>Record audio or upload a WAV file to inspect live telemetry.</p>
                   <div className="empty-actions">
                     <button
                       type="button"
@@ -275,10 +275,10 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
                     </button>
                     <button
                       type="button"
-                      className="empty-action-btn"
+                      className="empty-action-link"
                       onClick={() => quickFileInputRef.current?.click()}
                     >
-                      <Upload size={14} />
+                      <Upload size={13} />
                       <span>Upload WAV / JSON</span>
                     </button>
                   </div>
@@ -287,30 +287,25 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
             </div>
           </section>
 
-          {/* Lane 2: Log-Mel Spectrogram (80 bins) */}
-          <section className="signal-lane" aria-label="Log-Mel Spectrogram (80 bins)">
+          {/* Lane 2: Log-Mel Spectrogram */}
+          <section className="signal-lane" aria-label="Log-Mel Spectrogram">
             <div className="lane-header">
               <div className="lane-title-group">
-                <span className="lane-title">Log-Mel Spectrogram (80 bins)</span>
+                <span className="lane-title">Log-Mel Spectrogram</span>
                 <HelpTooltip
                   title="80-Bin Log-Mel Spectrogram"
-                  body="Computed directly in your browser using a 512-point FFT, 25ms Hann window, and 10ms hop across 80 triangular mel bands (40Hz–8kHz). Brighter amber/coral regions show stronger acoustic energy."
+                  body="Computed directly in your browser using a 512-point FFT, 25ms Hann window, and 10ms hop across 80 triangular mel bands (40Hz–8kHz)."
                   align="left"
                 />
               </div>
               <span className="lane-meta mono-tabular">
                 {telemetry.melFrames > 0
-                  ? `[${telemetry.melFrames}, ${telemetry.melBins}] · 10ms hop`
-                  : '[0, 80] · awaiting audio'}
+                  ? `${telemetry.melFrames} × ${telemetry.melBins}`
+                  : '0 × 80'}
               </span>
             </div>
             <div className="lane-canvas-box mel-box">
               <canvas ref={melCanvasRef} className="full-canvas" />
-              {!hasAudio && (
-                <div className="lane-empty-overlay subtle">
-                  <span>Spectrogram will appear here once audio is recorded or uploaded.</span>
-                </div>
-              )}
             </div>
           </section>
 
@@ -404,10 +399,10 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
           aria-label="Live ONNX Intent Output and Frame Acoustics"
         >
           <div className="telemetry-card-header">
-            <h2 className="telemetry-card-title">ONNX INTENT &amp; ACOUSTICS</h2>
+            <h2 className="telemetry-card-title">Intent &amp; Acoustics</h2>
             <HelpTooltip
               title="Real ONNX Intent Output"
-              body="Live probabilities from inherent.onnx running locally via WebGPU/WASM on your audio, plus real RMS dBFS at the active playhead frame. No synthetic weights."
+              body="Live probabilities from inherent.onnx running locally via WebGPU/WASM on your audio, plus real RMS dBFS at the active playhead frame."
               align="right"
             />
           </div>

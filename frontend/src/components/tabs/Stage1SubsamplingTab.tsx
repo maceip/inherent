@@ -149,64 +149,63 @@ export const Stage1SubsamplingTab: React.FC<Stage1SubsamplingTabProps> = ({ insp
         )}
 
         {/* Top Lane: High-Density 80-Bin 2D Pixel-Grid Log-Mel Spectrogram */}
-        <section className="stage1-mel-lane" aria-label="80-Bin Log-Mel Spectrogram">
-          <div className="stage1-lane-badge top-left mono-tabular">
-            <span>
-              {hasAudio
-                ? `80-BIN LOG-MEL · 10ms STRIDE · MEL #${activeMelFrame}`
-                : '80-BIN LOG-MEL · NO AUDIO LOADED'}
-            </span>
-            <HelpTooltip
-              title="80-Bin Log-Mel Pixel Grid"
-              body="Low vocal frequencies appear at the bottom (emerald), mid-band formants in the center (cyan/magenta), and high frequencies at the top. Drag the red playhead to inspect any 10ms frame."
-              align="left"
-            />
-          </div>
-          <canvas ref={melGridCanvasRef} className="stage1-mel-canvas" />
-          {!hasAudio && (
-            <div className="lane-empty-overlay dark">
-              <span>Record with Mic or upload a WAV file to inspect the 80-bin Log-Mel spectrogram.</span>
+        <section className="signal-lane stage1-mel-card" aria-label="80-Bin Log-Mel Spectrogram">
+          <div className="lane-header">
+            <div className="lane-title-group">
+              <span className="lane-title">Log-Mel Spectrogram</span>
+              <HelpTooltip
+                title="80-Bin Log-Mel Pixel Grid"
+                body="Low vocal frequencies appear at the bottom (emerald), mid-band formants in the center (cyan/magenta), and high frequencies at the top. Drag the red playhead to inspect any 10ms frame."
+                align="left"
+              />
             </div>
-          )}
+            <span className="lane-meta mono-tabular">
+              {hasAudio ? `Frame #${activeMelFrame} · ${activeMelFrame * 10}ms` : 'No audio'}
+            </span>
+          </div>
+          <div className="stage1-mel-lane">
+            <canvas ref={melGridCanvasRef} className="stage1-mel-canvas" />
+            {!hasAudio && (
+              <div className="lane-empty-overlay dark">
+                <span>Load or record audio to inspect the 80-bin Log-Mel spectrogram.</span>
+              </div>
+            )}
+          </div>
         </section>
 
         {/* Bottom Lane: Real 4x Frame Grouping Track */}
-        <section className="stage1-subsampling-lane" aria-label="4x Frame Grouping Track">
-          <div className="subsampling-guide-lines" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-            <span />
-            <span />
-          </div>
-
-          <div className="compression-callout mono-tabular">
-            <span>
-              {hasAudio
-                ? `4×10ms → 40ms Window [f${activeEncoderFrame}]`
-                : '4×10ms → 40ms Frame Grouping (awaiting audio)'}
+        <section className="signal-lane stage1-subsampling-card" aria-label="4x Frame Grouping Track">
+          <div className="lane-header">
+            <div className="lane-title-group">
+              <span className="lane-title">4× Frame Grouping</span>
+              <HelpTooltip
+                title="4x Time-Strided Frame Grouping"
+                body="Each block groups 4 consecutive 10ms Log-Mel frames (40ms total, matching Conformer 4x Conv2D subsampling stride). Click any block to jump the playhead there."
+                align="left"
+                placement="top"
+              />
+            </div>
+            <span className="lane-meta mono-tabular">
+              {hasAudio ? `40ms · f${activeEncoderFrame}` : 'Awaiting audio'}
             </span>
-            <HelpTooltip
-              title="4x Time-Strided Frame Grouping"
-              body="Each block groups 4 consecutive 10ms Log-Mel frames (40ms total, matching Conformer 4x Conv2D subsampling stride). Click any block to jump the playhead there."
-              align="left"
-              placement="top"
-            />
           </div>
 
-          <div className="cyan-blocks-rail" style={{ paddingRight: showOverlays ? '326px' : '24px' }}>
-            {stridedWindows.map((blk) => (
-              <button
-                key={blk.slot}
-                type="button"
-                className={`cyan-tensor-block ${blk.isActive ? 'active' : ''}`}
-                onClick={() => seekToFrame(blk.encFrame)}
-                style={{ opacity: 0.35 + blk.energy * 0.65 }}
-                title={`40ms Window #${blk.encFrame} ← Mel Frames [${blk.melStart}..${blk.melEnd}] (mean energy ${blk.energy.toFixed(2)})`}
-              >
-                <span className="cyan-block-dots" aria-hidden="true" />
-              </button>
-            ))}
+          <div className="stage1-subsampling-lane">
+            <div className="cyan-blocks-rail" style={{ paddingRight: showOverlays ? '316px' : '16px' }}>
+              {stridedWindows.map((blk) => (
+                <button
+                  key={blk.slot}
+                  type="button"
+                  className={`cyan-tensor-block ${blk.isActive ? 'active' : ''}`}
+                  onClick={() => seekToFrame(blk.encFrame)}
+                  style={{ opacity: 0.35 + blk.energy * 0.65 }}
+                  aria-label={`Jump to 40ms encoder window ${blk.encFrame}, mean energy ${blk.energy.toFixed(2)}`}
+                  title={`40ms Window #${blk.encFrame} ← Mel [${blk.melStart}..${blk.melEnd}] (${blk.energy.toFixed(2)})`}
+                >
+                  <span className="cyan-block-dots" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
           </div>
         </section>
       </div>
@@ -215,7 +214,7 @@ export const Stage1SubsamplingTab: React.FC<Stage1SubsamplingTabProps> = ({ insp
       {showOverlays && (
         <aside className="floating-telemetry-card variant-conv2d-kernel" aria-label="Active Frame 80-Bin Mel Spectrum">
           <div className="telemetry-card-header">
-            <h2 className="telemetry-card-title">ACTIVE FRAME MEL SPECTRUM</h2>
+            <h2 className="telemetry-card-title">Frame Mel Spectrum</h2>
             <HelpTooltip
               title="Real 80-Bin Mel Spectrum"
               body="Actual normalized Log-Mel energy across all 80 frequency bins (grouped in 5-bin bands from high to low) at the current red playhead position."

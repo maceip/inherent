@@ -42,8 +42,8 @@ def test_github_pages_serves_four_tab_conformer_inspector_without_hardcoded_demo
     assert "wasm" in bundle_js
     assert "mel_spectrogram" in bundle_js
     assert "intent_output" in bundle_js
-    assert "ONNX INTENT & ACOUSTICS" in bundle_js
-    assert "ACTIVE FRAME MEL SPECTRUM" in bundle_js
+    assert "Intent & Acoustics" in bundle_js
+    assert "Frame Mel Spectrum" in bundle_js
     # Ensure zero hardcoded wireframe tokens or fake deterministic data remain
     assert "_orig" not in bundle_js
     assert "synthesizeSpeechLikePcm" not in bundle_js

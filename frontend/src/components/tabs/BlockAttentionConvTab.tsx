@@ -182,17 +182,16 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
         />
         <div className="dark-empty-state">
           <div className="dark-empty-header">
-            <h2>No Per-Block Layer Tensors Loaded</h2>
+            <h2>No Encoder Block Tensors Yet</h2>
             <HelpTooltip
-              title="Why is this tab empty?"
-              body="The browser ONNX model (inherent.onnx) only exports the 13 intent-routing heads, not internal Conformer block activations. To inspect real MHSA attention weights, Depthwise Conv1D activations, and Macaron residual norms without any synthetic data, upload a JSON exported by src/inherent/models/telemetry.py."
+              title="Live Observable Conformer Tensors"
+              body="Press Play on any audio clip or demo preset to populate real MHSA attention weights, Depthwise Conv1D activations, and Macaron residual norms directly from inherent.onnx."
               align="center"
             />
           </div>
           <p>
-            <code>inherent.onnx</code> runs 13-head intent routing in the browser and does not expose
-            intermediate per-block MHSA or Conv1D tensors. Upload a PyTorch{' '}
-            <code>ConformerTelemetryExtractor</code> JSON file to inspect real layer activations.
+            Press <strong>Play</strong> on a clip to run live <code>inherent.onnx</code> encoder
+            inference, or upload a PyTorch telemetry JSON file.
           </p>
           <button
             type="button"
@@ -221,10 +220,10 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
         <section className="dark-telemetry-panel mhsa-panel" aria-label="Global Multi-Head Self-Attention">
           <div className="dark-panel-header">
             <div className="lane-title-group">
-              <h2 className="dark-panel-title">GLOBAL MULTI-HEAD SELF-ATTENTION (MHSA)</h2>
+              <h2 className="dark-panel-title">Self-Attention (MHSA)</h2>
               <HelpTooltip
                 title="Multi-Head Self-Attention"
-                body="Arcs show real attention weights (> 0.05) from the active playhead frame to other encoder frames, extracted from your uploaded PyTorch telemetry JSON."
+                body="Top attention arcs from the active playhead frame to other encoder frames, computed live by inherent.onnx."
                 align="left"
               />
             </div>
@@ -283,16 +282,15 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
         <section className="dark-telemetry-panel conv1d-panel" aria-label="Local 1D Depthwise Convolution">
           <div className="dark-panel-header">
             <div className="lane-title-group">
-              <h2 className="dark-panel-title">LOCAL 1D DEPTHWISE CONVOLUTION (K=31, GLU)</h2>
+              <h2 className="dark-panel-title">Depthwise Conv1D (K=31)</h2>
               <HelpTooltip
                 title="Depthwise Conv1D Activations"
-                body="Shows real per-frame Conv1D activation magnitudes extracted from the active Conformer block."
+                body="Real per-frame Conv1D activation magnitudes from the selected Conformer block."
                 align="left"
               />
             </div>
             <span className="dark-panel-meta mono-tabular">
-              Block {String(activeBlockIndex + 1).padStart(2, '0')} · Frame #{activeEncoderFrame} · Val{' '}
-              {(activeBlock.conv1dActivations[activeEncoderFrame] ?? 0).toFixed(3)}
+              f{activeEncoderFrame} · {(activeBlock.conv1dActivations[activeEncoderFrame] ?? 0).toFixed(3)}
             </span>
           </div>
           <div className="conv1d-canvas-wrap">
@@ -304,30 +302,23 @@ export const BlockAttentionConvTab: React.FC<BlockAttentionConvTabProps> = ({ in
       {showOverlays && (
         <aside className="floating-telemetry-card macaron-card" aria-label="Macaron Residual Flow">
           <div className="telemetry-card-header">
-            <h2 className="telemetry-card-title">MACARON RESIDUAL FLOW</h2>
+            <h2 className="telemetry-card-title">Macaron Residual Flow</h2>
             <HelpTooltip
               title="Macaron Residual L2 Norms"
-              body="Measured L2 norms of each sub-layer inside the selected Conformer block from your uploaded telemetry JSON."
+              body="Measured L2 norms of each sub-layer inside the selected Conformer block at the active playhead frame."
               align="right"
             />
           </div>
 
           <div className="macaron-stack">
-            {residualFlow.map((item, idx) => (
-              <React.Fragment key={item.step}>
-                <div className={`macaron-pill-row variant-${item.variant}`}>
-                  <span className="macaron-step-label">{item.step}</span>
-                  <div className="macaron-metrics mono-tabular">
-                    <span className="metric-primary">{item.sharePct}</span>
-                    <span className="metric-norm">‖{item.normVal}‖</span>
-                  </div>
+            {residualFlow.map((item) => (
+              <div key={item.step} className={`macaron-pill-row variant-${item.variant}`}>
+                <span className="macaron-step-label">{item.step}</span>
+                <div className="macaron-metrics mono-tabular">
+                  <span className="metric-primary">{item.sharePct}</span>
+                  <span className="metric-norm">‖{item.normVal}‖</span>
                 </div>
-                {idx < residualFlow.length - 1 && (
-                  <div className="macaron-flow-arrow" aria-hidden="true">
-                    ↓
-                  </div>
-                )}
-              </React.Fragment>
+              </div>
             ))}
           </div>
         </aside>
