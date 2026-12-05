@@ -1,17 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { Cpu, Upload } from 'lucide-react';
 import type { OnnxBackendPreference } from '../dsp/onnxRuntime';
 import type { ConformerInspectorController } from '../hooks/useConformerInspector';
-import { INHERENT_HEAD_ORDER, INSPECTOR_TABS } from '../types/conformer';
+import { INSPECTOR_TABS } from '../types/conformer';
 import { HelpTooltip } from './HelpTooltip';
 
 interface TopNavBarProps {
   inspector: ConformerInspectorController;
-}
-
-function compactHeadName(head: string): string {
-  if (head === 'isInteresting') return 'isInteresting (gate)';
-  return head.replace(/^has/, '').replace(/Intent$/, '');
 }
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
@@ -20,18 +15,23 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
     setActiveTab,
     activeBlockIndex,
     loadWavFile,
-    hasAudio,
     presets,
     activePresetId,
     selectPreset,
-    telemetry,
     onnxStatus,
     onnxPreference,
     setOnnxPreference,
   } = inspector;
 
-  const [onnxMenuOpen, setOnnxMenuOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const cycleOnnxPreference = () => {
+    const order: OnnxBackendPreference[] = onnxStatus.hasWebGpu
+      ? ['auto', 'webgpu', 'wasm']
+      : ['auto', 'wasm'];
+    const idx = order.indexOf(onnxPreference);
+    setOnnxPreference(order[(idx + 1) % order.length]);
+  };
 
   const currentTabDef = INSPECTOR_TABS.find((t) => t.id === activeTab) ?? INSPECTOR_TABS[0];
   const dynamicTitle = currentTabDef.getTitle(activeBlockIndex);
@@ -142,103 +142,24 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ inspector }) => {
           <span>WAV</span>
         </button>
 
-        {/* Desktop-only glossy TE Engine Keycap (tucked inside dock menu on mobile) */}
+        {/* Desktop-only glossy TE Engine Keycap: click directly cycles AUTO -> WebGPU -> WASM */}
         <div className="nav-menu-wrap desktop-only-engine">
           <HelpTooltip
             title={`ONNX Engine: ${runtimeLabel}`}
-            body={`Currently running on ${onnxStatus.provider.toUpperCase()}. Click only if you need to force WebGPU or WASM.`}
+            body={`Active provider: ${onnxStatus.provider.toUpperCase()}. Click to cycle AUTO → WebGPU → WASM.`}
             align="right"
           >
             <button
               id="onnx-runtime-pill"
               type="button"
               className={`nav-runtime-pill te-keycap is-${runtimeClass}`}
-              onClick={() => setOnnxMenuOpen((v) => !v)}
-              aria-expanded={onnxMenuOpen}
-              aria-label={`ONNX Runtime backend: ${runtimeLabel}`}
+              onClick={cycleOnnxPreference}
+              aria-label={`ONNX Runtime backend: ${runtimeLabel} (click to switch)`}
             >
               <Cpu size={12} />
               <span className="mono-tabular">{runtimeLabel}</span>
             </button>
           </HelpTooltip>
-
-          {onnxMenuOpen && (
-            <div className="nav-popover" role="dialog" aria-label="ONNX Runtime and Model Telemetry">
-              <div className="nav-popover-head">
-                <strong>maceip/inherent · ONNX</strong>
-                <span className={`nav-popover-badge is-${runtimeClass}`}>
-                  {onnxStatus.provider}
-                </span>
-              </div>
-
-              <div className="nav-popover-backends" role="group" aria-label="ONNX Execution Backend">
-                {(['auto', 'webgpu', 'wasm'] as OnnxBackendPreference[]).map((pref) => (
-                  <button
-                    key={pref}
-                    type="button"
-                    className={`backend-pref-btn ${onnxPreference === pref ? 'active' : ''}`}
-                    disabled={pref === 'webgpu' && !onnxStatus.hasWebGpu}
-                    onClick={() => setOnnxPreference(pref)}
-                  >
-                    {pref === 'auto' ? 'Auto' : pref === 'webgpu' ? 'WebGPU' : 'WASM'}
-                  </button>
-                ))}
-              </div>
-
-              <div className="nav-popover-meta">
-                <div className="nav-popover-row">
-                  <span>Model</span>
-                  <code>{onnxStatus.modelVersion} ({onnxStatus.backbone})</code>
-                </div>
-                <div className="nav-popover-row">
-                  <span>Source</span>
-                  <code>{telemetry.sourceLabel}</code>
-                </div>
-                <div className="nav-popover-row">
-                  <span>Inference Latency</span>
-                  <code>
-                    {onnxStatus.lastLatencyMs !== null
-                      ? `${onnxStatus.lastLatencyMs.toFixed(1)}ms`
-                      : '—'}
-                  </code>
-                </div>
-              </div>
-
-              {onnxStatus.errorMessage && (
-                <div className="nav-popover-note">{onnxStatus.errorMessage}</div>
-              )}
-
-              <div className="nav-popover-heads">
-                <div className="nav-popover-heads-title">
-                  <span>Live 13-Head ONNX Scores</span>
-                  <span className="mono-tabular">
-                    {hasAudio ? `${onnxStatus.matchedHeads.length} hit` : 'awaiting audio'}
-                  </span>
-                </div>
-                <div className="intent-scores-scroll">
-                  {INHERENT_HEAD_ORDER.map((head) => {
-                    const score = telemetry.intentScores[head];
-                    const thresh = onnxStatus.thresholds[head] ?? 0.6;
-                    const hasScore = typeof score === 'number';
-                    const hit = hasScore && score >= thresh;
-                    return (
-                      <div key={head} className={`intent-head-row ${hit ? 'hit' : ''}`}>
-                        <div className="intent-head-top">
-                          <span>{compactHeadName(head)}</span>
-                          <span className="mono-tabular">
-                            {hasScore ? `${score.toFixed(2)} / ${thresh.toFixed(2)}` : `— / ${thresh.toFixed(2)}`}
-                          </span>
-                        </div>
-                        <div className="intent-head-bar">
-                          <i style={{ width: `${hasScore ? Math.min(100, Math.max(0, score * 100)) : 0}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </header>

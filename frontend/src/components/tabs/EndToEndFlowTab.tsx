@@ -47,7 +47,7 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
     seekToFrame,
     showOverlays,
     zoomLevel,
-    searchQuery,
+    setActiveTab,
     toggleMicrophone,
     isMicActive,
     loadWavFile,
@@ -205,11 +205,13 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
     return arcs.slice(0, 12);
   }, [activeBlock, activeEncoderFrame, telemetry.encoderFrames]);
 
-  const queryLower = searchQuery.trim().toLowerCase();
-  const visibleHeads = useMemo(() => {
-    if (!queryLower) return [...INHERENT_HEAD_ORDER];
-    return INHERENT_HEAD_ORDER.filter((h) => h.toLowerCase().includes(queryLower));
-  }, [queryLower]);
+  // Compact top-5 ranked heads so the Overview card fits cleanly above the fold
+  const topRankedHeads = useMemo(() => {
+    const scores = telemetry.intentScores;
+    return [...INHERENT_HEAD_ORDER]
+      .sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0))
+      .slice(0, 6);
+  }, [telemetry.intentScores]);
 
   const activeRmsDb = telemetry.frameRmsDb[activeMelFrame];
   const hasIntentScores = Object.keys(telemetry.intentScores).length > 0;
@@ -425,15 +427,15 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
             </div>
           </div>
 
-          <div className="real-heads-list">
+          <div className="real-heads-list compact-heads-list">
             {!hasIntentScores ? (
               <p className="real-empty-note">
                 {hasAudio
-                  ? 'Running ONNX inference on your audio...'
-                  : 'Record with Mic or upload a WAV file to compute real 13-head ONNX intent scores.'}
+                  ? 'Running ONNX inference...'
+                  : 'Record with Mic or upload WAV to score all 13 intent heads.'}
               </p>
             ) : (
-              visibleHeads.map((head) => {
+              topRankedHeads.map((head) => {
                 const score = telemetry.intentScores[head] ?? 0;
                 const thresh = onnxStatus.thresholds[head] ?? 0.6;
                 const hit = score >= thresh;
@@ -452,8 +454,15 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
             )}
           </div>
 
-          <div className="telemetry-card-footer mono-tabular">
-            {onnxStatus.provider.toUpperCase()} · {onnxStatus.backbone}
+          <div className="telemetry-card-footer compact-card-foot mono-tabular">
+            <span>{onnxStatus.provider.toUpperCase()}</span>
+            <button
+              type="button"
+              className="view-all-heads-link"
+              onClick={() => setActiveTab('output-ctc-lattice')}
+            >
+              All 13 Intents →
+            </button>
           </div>
         </aside>
       )}

@@ -3632,3 +3632,34 @@ body,
     font-weight: 600;
   }
 }
+
+
+/* ============================================================================
+   COMPACT ABOVE-THE-FOLD OVERVIEW INTENT CARD
+   ============================================================================ */
+.compact-heads-list {
+  max-height: none;
+  gap: 5px;
+}
+
+.compact-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.view-all-heads-link {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+
+.view-all-heads-link:hover {
+  text-decoration: underline;
+}
