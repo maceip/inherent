@@ -121,6 +121,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   isMutedRef.current = isMuted;
   const playbackAnchorCtxTimeRef = useRef<number>(0);
   const playbackAnchorOffsetRef = useRef<number>(0);
+  const lastStreamInferAtRef = useRef<number>(0);
   const playbackRateRef = useRef<PlaybackRate>(playbackRate);
   playbackRateRef.current = playbackRate;
   const loopEnabledRef = useRef<boolean>(loopEnabled);
@@ -239,10 +240,6 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
           backbone: loaded.metadata.config?.model?.backbone || 'small_conformer',
           errorMessage: null,
         }));
-        // Only run ONNX if real audio has already been loaded
-        if (telemetryRef.current.pcmSamples.length > 0) {
-          await runOnnxOnPcm(telemetryRef.current.pcmSamples, loaded);
-        }
       })
       .catch((err) => {
         if (cancelled) return;
@@ -342,6 +339,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
       playbackAnchorCtxTimeRef.current = ctx.currentTime;
       playbackAnchorOffsetRef.current = safeOffset;
+      lastStreamInferAtRef.current = 0;
       setCurrentTime(safeOffset);
       setIsPlaying(true);
 
@@ -351,6 +349,8 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
           stopAudioSource();
           setIsPlaying(false);
           setCurrentTime(clipDuration);
+          // Final full-clip ONNX pass as playback finishes
+          void runOnnxOnPcm(pcm);
         }
       };
 
@@ -361,22 +361,34 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         if (!audioSourceRef.current || audioSourceRef.current !== src) return;
         const elapsed = (ctx.currentTime - playbackAnchorCtxTimeRef.current) * playbackRateRef.current;
         const rawPos = playbackAnchorOffsetRef.current + elapsed;
-        if (loopEnabledRef.current) {
-          setCurrentTime(clipDuration > 0 ? rawPos % clipDuration : 0);
-        } else {
-          const clamped = Math.min(clipDuration, rawPos);
-          setCurrentTime(clamped);
-          if (rawPos >= clipDuration) {
-            stopAudioSource();
-            setIsPlaying(false);
-            return;
+        const activePos = loopEnabledRef.current
+          ? clipDuration > 0
+            ? rawPos % clipDuration
+            : 0
+          : Math.min(clipDuration, rawPos);
+        setCurrentTime(activePos);
+
+        // Stream real ONNX inference on the heard audio prefix pcm[0..activePos] every ~280ms
+        const nowMs = performance.now();
+        if (nowMs - lastStreamInferAtRef.current >= 280) {
+          const endSample = Math.min(pcm.length, Math.max(4000, Math.floor(activePos * sampleRate)));
+          if (endSample >= 4000) {
+            lastStreamInferAtRef.current = nowMs;
+            void runOnnxOnPcm(pcm.subarray(0, endSample));
           }
+        }
+
+        if (!loopEnabledRef.current && rawPos >= clipDuration) {
+          stopAudioSource();
+          setIsPlaying(false);
+          void runOnnxOnPcm(pcm);
+          return;
         }
         rafRef.current = requestAnimationFrame(tick);
       };
       rafRef.current = requestAnimationFrame(tick);
     },
-    [ensureAudioContext, stopAudioSource],
+    [ensureAudioContext, stopAudioSource, runOnnxOnPcm],
   );
 
   /** Helper to merge captured mic chunks into a single PCM buffer and run DSP + ONNX */
@@ -477,7 +489,13 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     stopAudioSource();
     setIsPlaying(false);
     setCurrentTime(0);
-  }, [stopAudioSource]);
+    // Reset scores back to idle so pressing Play replays live streaming inference from 00:00.00
+    setTelemetry((prev) => ({
+      ...prev,
+      intentScores: {},
+      encoderLatencyMs: null,
+    }));
+  }, [stopAudioSource, setTelemetry]);
 
   const handleSetPlaybackRate = useCallback(
     (nextRate: PlaybackRate) => {
@@ -526,9 +544,17 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       setCurrentTime(nextSec);
       if (isPlayingRef.current) {
         void startPlaybackFrom(nextSec, playbackRateRef.current);
+      } else if (nextSec >= 0.25) {
+        const endSample = Math.min(
+          telemetryRef.current.pcmSamples.length,
+          Math.floor(nextSec * telemetryRef.current.sampleRate),
+        );
+        if (endSample >= 4000) {
+          void runOnnxOnPcm(telemetryRef.current.pcmSamples.subarray(0, endSample));
+        }
       }
     },
-    [gridSnap, startPlaybackFrom],
+    [gridSnap, startPlaybackFrom, runOnnxOnPcm],
   );
 
   const seekToFrame = useCallback(
@@ -614,10 +640,8 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
         );
         telemetryRef.current = nextTelemetry;
         setTelemetry(nextTelemetry);
-        const targetSec = Math.min(preset.defaultPlayheadSec, Math.max(0, nextTelemetry.displayDurationSec - 0.05));
-        setCurrentTime(targetSec);
-        setStatusMessage(`${preset.shortLabel} (${decoded.duration.toFixed(2)}s)`);
-        await runOnnxOnPcm(nextTelemetry.pcmSamples);
+        setCurrentTime(0);
+        setStatusMessage(`${preset.shortLabel} — press Play to run live ONNX`);
       } catch (err) {
         setStatusMessage(
           `Failed to load preset: ${err instanceof Error ? err.message : 'unknown error'}`,

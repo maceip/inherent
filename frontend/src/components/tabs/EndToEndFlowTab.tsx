@@ -431,7 +431,7 @@ export const EndToEndFlowTab: React.FC<EndToEndFlowTabProps> = ({ inspector }) =
             {!hasIntentScores ? (
               <p className="real-empty-note">
                 {hasAudio
-                  ? 'Running ONNX inference...'
+                  ? 'Press Play to hear the audio and watch live 13-head ONNX scores update in real time.'
                   : 'Record with Mic or upload WAV to score all 13 intent heads.'}
               </p>
             ) : (
