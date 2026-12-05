@@ -73,6 +73,9 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
     showOverlays,
     setShowOverlays,
     exportTelemetryJson,
+    onnxStatus,
+    onnxPreference,
+    setOnnxPreference,
     statusMessage,
   } = inspector;
 
@@ -294,6 +297,23 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
                 <span className="mono-tabular">{formatTimecode(duration)}</span>
               </div>
               {statusMessage && <p className="dock-up-status">{statusMessage}</p>}
+
+              <div className="dock-menu-row">
+                <span>Engine</span>
+                <div className="dock-mini-seg">
+                  {(['auto', 'webgpu', 'wasm'] as const).map((pref) => (
+                    <button
+                      key={pref}
+                      type="button"
+                      disabled={pref === 'webgpu' && !onnxStatus.hasWebGpu}
+                      className={onnxPreference === pref ? 'active' : ''}
+                      onClick={() => setOnnxPreference(pref)}
+                    >
+                      {pref === 'auto' ? 'Auto' : pref === 'webgpu' ? 'GPU' : 'WASM'}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <div className="dock-menu-row">
                 <span>Speed</span>

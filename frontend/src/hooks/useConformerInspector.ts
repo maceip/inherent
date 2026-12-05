@@ -85,9 +85,14 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   }));
 
   // Global navigation & view controls
+  const [appMode, setAppMode] = useState<'welcome' | 'demo' | 'debug' | 'lab'>('welcome');
   const [activeTab, setActiveTab] = useState<InspectorTabId>(initialTab);
   const [activeBlockIndex, setActiveBlockIndex] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isAutoDemoRunning, setIsAutoDemoRunning] = useState<boolean>(false);
+  const autoDemoTimerRef = useRef<number | null>(null);
+  const autoDemoRunningRef = useRef<boolean>(false);
+  autoDemoRunningRef.current = isAutoDemoRunning;
 
   // Transport & Playhead state
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -708,7 +713,7 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     [presets, loadPresetCapture, clearAudio],
   );
 
-  // Load ./presets/manifest.json on mount and auto-load Preset 1 for zero-click diagnostic triage
+  // Load ./presets/manifest.json on mount (do not auto-run inference until user starts Demo or Debug)
   const presetsLoadedRef = useRef(false);
   useEffect(() => {
     if (presetsLoadedRef.current || modelPayload) return;
@@ -718,12 +723,86 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       .then((list) => {
         if (!Array.isArray(list) || list.length === 0) return;
         setPresets(list);
-        void loadPresetCapture(list[0], false);
       })
       .catch(() => {
-        // Offline or no presets bundled — remain cleanly in empty state
+        // Offline or no presets bundled
       });
-  }, [modelPayload, loadPresetCapture]);
+  }, [modelPayload]);
+
+  const stopAutoDemo = useCallback(() => {
+    if (autoDemoTimerRef.current !== null) {
+      window.clearTimeout(autoDemoTimerRef.current);
+      autoDemoTimerRef.current = null;
+    }
+    setIsAutoDemoRunning(false);
+    autoDemoRunningRef.current = false;
+  }, []);
+
+  /** Enter Automated Demo Mode: mutes audio so noisy clips stay quiet, cycles through all presets live */
+  const startAutomatedDemo = useCallback(async () => {
+    stopAutoDemo();
+    setAppMode('demo');
+    setActiveTab('output-ctc-lattice');
+    setIsMuted(true);
+    isMutedRef.current = true;
+    if (audioGainRef.current) {
+      audioGainRef.current.gain.value = 0;
+    }
+    setIsAutoDemoRunning(true);
+    autoDemoRunningRef.current = true;
+
+    const list = presets.length > 0 ? presets : await fetch('./presets/manifest.json').then((r) => (r.ok ? (r.json() as Promise<DiagnosticPreset[]>) : [])).catch(() => []);
+    if (list.length === 0) {
+      setIsAutoDemoRunning(false);
+      return;
+    }
+    if (presets.length === 0) setPresets(list);
+
+    const runStep = async (index: number) => {
+      if (!autoDemoRunningRef.current) return;
+      const preset = list[index % list.length];
+      await loadPresetCapture(preset, false);
+      if (!autoDemoRunningRef.current) return;
+      await startPlaybackFrom(0, 1, telemetryRef.current.pcmSamples, telemetryRef.current.sampleRate);
+      const waitMs = Math.max(3200, Math.round((telemetryRef.current.bufferDurationSec + 1.1) * 1000));
+      autoDemoTimerRef.current = window.setTimeout(() => {
+        if (autoDemoRunningRef.current) {
+          void runStep(index + 1);
+        }
+      }, waitMs);
+    };
+
+    void runStep(0);
+  }, [presets, loadPresetCapture, startPlaybackFrom, stopAutoDemo]);
+
+  const enterDebugMode = useCallback(async () => {
+    stopAutoDemo();
+    setAppMode('debug');
+    setActiveTab('end-to-end');
+    setIsMuted(false);
+    isMutedRef.current = false;
+    if (presets.length > 0 && telemetryRef.current.pcmSamples.length === 0) {
+      await loadPresetCapture(presets[0], false);
+    }
+  }, [stopAutoDemo, presets, loadPresetCapture]);
+
+  const enterLabMode = useCallback(async () => {
+    stopAutoDemo();
+    setAppMode('lab');
+    setActiveTab('block-attention-conv');
+    setIsMuted(false);
+    isMutedRef.current = false;
+    if (presets.length > 0 && telemetryRef.current.pcmSamples.length === 0) {
+      await loadPresetCapture(presets[0], false);
+    }
+  }, [stopAutoDemo, presets, loadPresetCapture]);
+
+  const returnToWelcome = useCallback(() => {
+    stopAutoDemo();
+    stopAudioSource();
+    setIsPlaying(false);
+    setAppMode('welcome');
+  }, [stopAutoDemo, stopAudioSource]);
 
   /** Load an external WAV/audio file or Python ConformerTelemetryExtractor JSON dump */
   const loadWavFile = useCallback(
@@ -1141,6 +1220,13 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     onnxPreference,
     setOnnxPreference,
     activeBlock,
+    appMode,
+    isAutoDemoRunning,
+    startAutomatedDemo,
+    stopAutoDemo,
+    enterDebugMode,
+    enterLabMode,
+    returnToWelcome,
     activeTab,
     setActiveTab,
     activeBlockIndex,

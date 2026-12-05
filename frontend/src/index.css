@@ -3812,3 +3812,264 @@ body,
   font-size: 9px;
   fill: #64748b;
 }
+
+
+/* ============================================================================
+   macOS GENIE OPENING ANIMATION, WELCOME SCREEN & TE PLAYING KEYCAP MORPH
+   ============================================================================ */
+@keyframes macosGenieOpen {
+  0% {
+    opacity: 0;
+    transform: translateY(34vh) scaleX(0.32) scaleY(0.14);
+    border-radius: 36px;
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-6px) scaleX(0.96) scaleY(1.02);
+    border-radius: 18px;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1) scaleY(1);
+    border-radius: 14px;
+  }
+}
+
+.studio-window.genie-open {
+  transform-origin: 50% 100%;
+  animation: macosGenieOpen 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.brand-home-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+
+/* Welcome Mode Chooser */
+.welcome-stage {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 44px 24px 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 30px;
+}
+
+.welcome-hero {
+  text-align: center;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.welcome-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.welcome-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #0f172a;
+}
+
+.welcome-subtitle {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: #475569;
+}
+
+.welcome-cards-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.welcome-mode-card {
+  appearance: none;
+  text-align: left;
+  padding: 22px 20px;
+  border-radius: 14px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.welcome-mode-card:hover {
+  transform: translateY(-3px);
+  border-color: #1e3a5f;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.11);
+}
+
+.welcome-mode-card.featured {
+  border-color: #fdba74;
+  background: linear-gradient(180deg, #fff7ed 0%, #ffffff 42%);
+}
+
+.welcome-mode-card h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.welcome-mode-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #475569;
+  flex: 1 1 auto;
+}
+
+.mode-card-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+
+.mode-card-icon.orange {
+  background: linear-gradient(180deg, #ff6b2b 0%, #ea580c 100%);
+  box-shadow: 0 4px 10px rgba(234, 88, 12, 0.3);
+}
+
+.mode-card-icon.emerald {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3);
+}
+
+.mode-card-icon.indigo {
+  background: linear-gradient(180deg, #4f46e5 0%, #3730a3 100%);
+  box-shadow: 0 4px 10px rgba(79, 70, 229, 0.3);
+}
+
+.mode-card-cta {
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1e3a5f;
+}
+
+/* Demo Mode Inline Sample Strip */
+.demo-playlist-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 12px;
+}
+
+.demo-strip-label {
+  font-weight: 600;
+  color: #334155;
+}
+
+.demo-strip-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 auto;
+}
+
+.demo-sample-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.demo-sample-btn.active {
+  background: #1e3a5f;
+  border-color: #1e3a5f;
+  color: #ffffff;
+}
+
+.demo-stop-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #fca5a5;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Play Button Morphs into Glossy Teenage Engineering Orange Keycap While Playing */
+.transport-play-btn.oversized-play.playing {
+  width: 56px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid #fdba74;
+  background-color: #ea580c;
+  background-image: linear-gradient(180deg, #ff6b2b 0%, #ea580c 55%, #c2410c 100%);
+  color: #ffffff;
+  box-shadow:
+    0 3px 0 #9a3412,
+    0 8px 18px rgba(234, 88, 12, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+  position: relative;
+  overflow: hidden;
+}
+
+.transport-play-btn.oversized-play.playing::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 48% 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.04) 100%);
+  pointer-events: none;
+}
+
+@media (max-width: 768px) {
+  .welcome-stage {
+    padding: 24px 14px 36px;
+    gap: 20px;
+  }
+
+  .welcome-title {
+    font-size: 22px;
+  }
+
+  .welcome-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
