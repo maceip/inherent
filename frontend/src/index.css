@@ -5343,6 +5343,80 @@ p {
   background: #0066d6;
 }
 
+.macos-diagram-card {
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.macos-hairline-svg {
+  width: 100%;
+  height: 68px;
+  display: block;
+}
+
+.macos-bullet-list {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: #424245;
+}
+
+.macos-bullet-list strong {
+  color: #1d1d1f;
+  font-weight: 600;
+}
+
+@keyframes hlSweep {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(158px);
+  }
+}
+
+@keyframes hlPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.hl-sweep-playhead {
+  animation: hlSweep 2.8s ease-in-out infinite;
+}
+
+.hl-pulse-ring,
+.hl-wave-1,
+.hl-arc-1 {
+  animation: hlPulse 2.2s ease-in-out infinite;
+}
+
+.hl-wave-2,
+.hl-arc-2 {
+  animation: hlPulse 2.2s ease-in-out 0.6s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hl-sweep-playhead,
+  .hl-pulse-ring,
+  .hl-wave-1,
+  .hl-wave-2,
+  .hl-arc-1,
+  .hl-arc-2 {
+    animation: none !important;
+  }
+}
+
 @media (max-width: 680px) {
   .macos-settings-window {
     flex-direction: column;
