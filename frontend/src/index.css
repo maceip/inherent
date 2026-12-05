@@ -2958,20 +2958,29 @@ body,
   gap: 7px;
 }
 
+/* Suppress hover tooltip while an adjacent menu popover is open */
+.nav-menu-wrap:has(.nav-popover) .help-tip-popover {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .transport-dock {
-    grid-template-columns: auto 1fr auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     padding: 8px 10px;
-    gap: 8px;
+    gap: 6px;
   }
 
-  .dock-status-text {
+  .dock-status-text,
+  #clear-audio-btn {
     display: none;
   }
 
   .dock-record-btn {
     height: 36px;
     padding: 0 10px;
+    font-size: 11.5px;
   }
 
   .dock-center {
