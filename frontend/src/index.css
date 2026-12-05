@@ -3420,3 +3420,108 @@ body,
   color: #0f172a;
   flex-shrink: 0;
 }
+
+
+/* ============================================================================
+   COMPACT MORPH DOCK + OVERSIZED FIREFOX-STYLE PROTRUDING PLAY BUTTON
+   ============================================================================ */
+.morph-dock-pill.compact-dock {
+  height: 40px;
+  padding: 0 8px 0 6px;
+  gap: 6px;
+  overflow: visible !important;
+}
+
+.dock-core-transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.transport-play-btn.oversized-play {
+  width: 50px;
+  height: 50px;
+  margin: -6px 3px;
+  border-radius: 999px;
+  border: 2.5px solid #181d26;
+  background: linear-gradient(180deg, #34d399 0%, #10b981 60%, #059669 100%);
+  color: #052e16;
+  box-shadow:
+    0 8px 20px rgba(16, 185, 129, 0.42),
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55);
+  position: relative;
+  z-index: 3;
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease;
+}
+
+.transport-play-btn.oversized-play:hover:not(:disabled) {
+  transform: scale(1.06);
+  box-shadow:
+    0 10px 24px rgba(16, 185, 129, 0.52),
+    0 2px 8px rgba(0, 0, 0, 0.4),
+    inset 0 1px 1px rgba(255, 255, 255, 0.65);
+}
+
+.transport-play-btn.oversized-play:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.dock-reset-pill {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.dock-reset-pill:hover {
+  background: #f1f5f9;
+}
+
+.transport-timecode.compact-tc {
+  font-size: 12px;
+  padding: 0 4px;
+}
+
+.dock-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.dock-mini-seg {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 7px;
+  background: #1e293b;
+  border: 1px solid #334155;
+}
+
+.dock-mini-seg button {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.dock-mini-seg button.active {
+  background: #38bdf8;
+  color: #082f49;
+  font-weight: 700;
+}

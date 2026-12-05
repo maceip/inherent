@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Diamond,
   Download,
@@ -10,7 +10,7 @@ import {
   Pause,
   Play,
   Repeat,
-  Settings,
+  RotateCcw,
   SkipBack,
   SkipForward,
   Square,
@@ -34,7 +34,6 @@ interface MorphSlotProps {
   children: React.ReactNode;
 }
 
-/** Smoothly expands or collapses a contextual control slot inside the morphing dock pill */
 const MorphSlot: React.FC<MorphSlotProps> = ({ visible, maxWidthPx, children }) => (
   <div
     className={`dock-morph-slot ${visible ? 'is-open' : 'is-closed'}`}
@@ -76,40 +75,59 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
   } = inspector;
 
   const [dockMenuOpen, setDockMenuOpen] = useState(false);
+  const [fineStepRevealed, setFineStepRevealed] = useState(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const didLongPressRef = useRef(false);
 
-  // Per-stage contextual visibility so the dock dynamically resizes between tabs:
-  // - Flow:       Zoom, Grid, Layers, Diamond, Cogwheel (widest full-triage dock)
-  // - Stage 1:    Zoom, Grid, Layers, Diamond, Cogwheel (10ms mel + 4x stride focus)
-  // - Block MHSA: Grid, Layers, Cogwheel (no Zoom or 10ms Diamond -> smoothly contracts)
-  // - Output:     Compact playback + Download + Menu only (cleanest compact pill!)
-  const showZoom = activeTab === 'end-to-end' || activeTab === 'stage1-subsampling';
-  const showGrid = activeTab !== 'output-ctc-lattice';
-  const showLayers = activeTab !== 'output-ctc-lattice';
-  const showDiamond = activeTab === 'end-to-end' || activeTab === 'stage1-subsampling';
-  const showCog = activeTab !== 'output-ctc-lattice';
-  const showAnyCanvasTools = showZoom || showGrid || showLayers || showDiamond || showCog;
-
+  const isLayoutModified = zoomLevel !== 1 || !gridSnap || !showOverlays;
+  const showZoomPill =
+    (activeTab === 'end-to-end' || activeTab === 'stage1-subsampling') && zoomLevel !== 1;
   const zoomLabel = zoomLevel === 1 ? '1:1' : zoomLevel === 1.1 ? '1.1×' : '2×';
 
   const handleResetView = () => {
     setZoomLevel(1);
     setGridSnap(true);
     setShowOverlays(true);
+    setFineStepRevealed(false);
+  };
+
+  const startStepLongPress = () => {
+    didLongPressRef.current = false;
+    if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = window.setTimeout(() => {
+      didLongPressRef.current = true;
+      setFineStepRevealed((v) => !v);
+    }, 450);
+  };
+
+  const cancelStepLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleStepClick = (dir: -1 | 1, shiftKey: boolean) => {
+    if (didLongPressRef.current) {
+      didLongPressRef.current = false;
+      return;
+    }
+    stepFrame(dir, shiftKey ? '10ms' : '40ms');
   };
 
   return (
     <footer
       className={`morph-dock-stage ${theme === 'dark' ? 'is-dark' : 'is-light'}`}
-      aria-label="Dynamic Audio Control Panel Dock"
+      aria-label="Compact Audio Control Dock"
     >
-      <div className="morph-dock-pill" data-active-tab={activeTab}>
-        {/* 1. Record Mic Pill */}
+      <div className="morph-dock-pill compact-dock" data-active-tab={activeTab}>
+        {/* 1. Record Mic */}
         <HelpTooltip
-          title={isMicActive ? 'Stop Recording' : 'Record Microphone'}
+          title={isMicActive ? 'Stop Recording' : 'Record Mic'}
           body={
             isMicActive
-              ? 'Click Stop to lock your recording, then press Play (Space) to listen back.'
-              : 'Record live audio from your microphone, then press Stop or Play to inspect.'
+              ? 'Click Stop to lock recording and run the EC2 13-head ONNX model.'
+              : 'Record live audio from your mic and classify all 13 intent heads.'
           }
           align="left"
           placement="top"
@@ -120,7 +138,7 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
             className={`dock-record-btn ${isMicActive ? 'recording' : ''}`}
             onClick={() => void toggleMicrophone()}
           >
-            {isMicActive ? <MicOff size={14} /> : <Mic size={14} />}
+            {isMicActive ? <MicOff size={13} /> : <Mic size={13} />}
             <span>{isMicActive ? 'Stop' : 'Mic'}</span>
             {isMicActive && (
               <span className="mic-level-meter" aria-hidden="true">
@@ -130,11 +148,11 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
           </button>
         </HelpTooltip>
 
-        {/* 2. Core Playback Inner Capsule */}
-        <div className="dock-sub-capsule" role="group" aria-label="Playback controls">
+        {/* 2. Core Transport with Oversized Firefox-style Play Button */}
+        <div className="dock-core-transport" role="group" aria-label="Playback controls">
           <HelpTooltip
             title="Step Back"
-            body="Step back 40ms (1 stride frame). Hold Shift for 10ms."
+            body="Click: back 40ms. Long-press: reveal 10ms fine step."
             align="center"
             placement="top"
           >
@@ -143,13 +161,17 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
               type="button"
               className="transport-btn"
               disabled={!hasAudio}
-              onClick={(e) => stepFrame(-1, e.shiftKey ? '10ms' : '40ms')}
+              onPointerDown={startStepLongPress}
+              onPointerUp={cancelStepLongPress}
+              onPointerLeave={cancelStepLongPress}
+              onClick={(e) => handleStepClick(-1, e.shiftKey)}
               aria-label="Step backward one frame"
             >
               <SkipBack size={13} fill="currentColor" />
             </button>
           </HelpTooltip>
 
+          {/* Oversized Play/Pause Button protruding cleanly beyond the pill height */}
           <HelpTooltip
             title={isPlaying ? 'Pause' : 'Play'}
             body="Play or pause audio (Spacebar)."
@@ -159,22 +181,22 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
             <button
               id="transport-play-pause"
               type="button"
-              className={`transport-play-btn ${isPlaying ? 'playing' : ''}`}
+              className={`transport-play-btn oversized-play ${isPlaying ? 'playing' : ''}`}
               disabled={!hasAudio && !isMicActive}
               onClick={() => void togglePlay()}
               aria-label={isPlaying ? 'Pause' : 'Play'}
             >
               {isPlaying ? (
-                <Pause size={14} fill="currentColor" strokeWidth={2.2} />
+                <Pause size={18} fill="currentColor" strokeWidth={2.4} />
               ) : (
-                <Play size={14} fill="currentColor" strokeWidth={2} style={{ marginLeft: 1.5 }} />
+                <Play size={18} fill="currentColor" strokeWidth={2} style={{ marginLeft: 2 }} />
               )}
             </button>
           </HelpTooltip>
 
           <HelpTooltip
-            title="Stop & Rewind"
-            body="Stop playback and reset playhead to 00:00.00."
+            title="Stop"
+            body="Stop playback and rewind to 00:00.00."
             align="center"
             placement="top"
           >
@@ -192,7 +214,7 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
 
           <HelpTooltip
             title="Step Forward"
-            body="Step forward 40ms (1 stride frame). Hold Shift for 10ms."
+            body="Click: forward 40ms. Long-press: reveal 10ms fine step."
             align="center"
             placement="top"
           >
@@ -201,271 +223,234 @@ export const TransportHud: React.FC<TransportHudProps> = ({ inspector, theme }) 
               type="button"
               className="transport-btn"
               disabled={!hasAudio}
-              onClick={(e) => stepFrame(1, e.shiftKey ? '10ms' : '40ms')}
+              onPointerDown={startStepLongPress}
+              onPointerUp={cancelStepLongPress}
+              onPointerLeave={cancelStepLongPress}
+              onClick={(e) => handleStepClick(1, e.shiftKey)}
               aria-label="Step forward one frame"
             >
               <SkipForward size={13} fill="currentColor" />
             </button>
           </HelpTooltip>
+        </div>
 
+        {/* 3. Dynamic Fine-Step Slot (ONLY expands on long-press of Step Back/Forward) */}
+        <MorphSlot visible={fineStepRevealed} maxWidthPx={44}>
           <HelpTooltip
-            title="Loop Playback"
-            body="Repeat continuously from the start."
+            title="Fine Step (+10ms)"
+            body="Step forward 10ms (1 mel frame). Long-press Step again to hide."
             align="center"
             placement="top"
           >
             <button
+              id="dock-fine-step"
               type="button"
-              className={`transport-btn ${loopEnabled ? 'active' : ''}`}
-              onClick={() => setLoopEnabled((v) => !v)}
-              aria-label="Toggle loop"
+              className="dock-tool-btn active"
+              disabled={!hasAudio}
+              onClick={() => stepFrame(1, '10ms')}
+              aria-label="Fine step 10ms"
             >
-              <Repeat size={13} />
+              <Diamond size={13} />
             </button>
           </HelpTooltip>
+        </MorphSlot>
 
-          <HelpTooltip
-            title="Playback Speed"
-            body="Adjust playback speed (0.5x, 1x, 2x)."
-            align="center"
-            placement="top"
-          >
-            <div className="speed-select-wrap">
-              <select
-                id="transport-speed-select"
-                className="speed-select"
-                value={playbackRate}
-                onChange={(e) => setPlaybackRate(Number(e.target.value) as PlaybackRate)}
-                aria-label="Playback speed"
-              >
-                <option value={0.5}>0.5x</option>
-                <option value={1}>1x</option>
-                <option value={2}>2x</option>
-              </select>
-            </div>
-          </HelpTooltip>
-
-          <HelpTooltip
-            title="Timecode"
-            body={`Active Mel Frame #${activeMelFrame} (10ms hop).`}
-            align="center"
-            placement="top"
-          >
-            <output id="transport-timecode" className="transport-timecode" aria-live="off">
-              {formatTimecode(currentTime)}
-              <span className="timecode-duration"> / {formatTimecode(duration)}</span>
-            </output>
-          </HelpTooltip>
-        </div>
-
-        {/* 3. Dynamically Resizing Stage-Contextual Tools Capsule */}
-        <MorphSlot visible={showAnyCanvasTools} maxWidthPx={360}>
-          <div className="dock-sub-capsule dock-tools-capsule" role="toolbar" aria-label="Stage view controls">
-            {/* Magnifying Glass Zoom Out / 1:1 / Zoom In (Flow & Stage 1) */}
-            <MorphSlot visible={showZoom} maxWidthPx={120}>
-              <div className="dock-inline-group">
-                <HelpTooltip title="Zoom Out" body="Decrease horizontal timeline magnification." align="center" placement="top">
-                  <button
-                    id="dock-zoom-out"
-                    type="button"
-                    className="dock-tool-btn"
-                    onClick={() => setZoomLevel(zoomLevel === 2 ? 1.1 : 1)}
-                    aria-label="Zoom out"
-                  >
-                    <ZoomOut size={14} />
-                  </button>
-                </HelpTooltip>
-
-                <HelpTooltip title="Zoom Ratio (1:1)" body="Cycle 1:1, 1.1x, and 2x timeline magnification." align="center" placement="top">
-                  <button
-                    id="dock-zoom-ratio"
-                    type="button"
-                    className={`dock-ratio-pill ${zoomLevel !== 1 ? 'active' : ''}`}
-                    onClick={cycleZoomLevel}
-                    aria-label="Cycle zoom ratio"
-                  >
-                    {zoomLabel}
-                  </button>
-                </HelpTooltip>
-
-                <HelpTooltip title="Zoom In" body="Magnify waveform and spectrogram horizontally." align="center" placement="top">
-                  <button
-                    id="dock-zoom-in"
-                    type="button"
-                    className="dock-tool-btn"
-                    onClick={() => setZoomLevel(zoomLevel === 1 ? 1.1 : 2)}
-                    aria-label="Zoom in"
-                  >
-                    <ZoomIn size={14} />
-                  </button>
-                </HelpTooltip>
-
-                <span className="dock-sep" aria-hidden="true" />
-              </div>
-            </MorphSlot>
-
-            {/* Grid Snap (Flow, Stage 1, Block MHSA) */}
-            <MorphSlot visible={showGrid} maxWidthPx={36}>
-              <HelpTooltip
-                title="40ms Grid Snap"
-                body={gridSnap ? 'Grid snap ON (40ms stride frames).' : 'Grid snap OFF (free scrub).'}
-                align="center"
-                placement="top"
-              >
-                <button
-                  id="grid-snap-btn"
-                  type="button"
-                  className={`dock-tool-btn ${gridSnap ? 'active' : ''}`}
-                  onClick={() => setGridSnap((v) => !v)}
-                  aria-pressed={gridSnap}
-                  aria-label="Toggle grid snap"
-                >
-                  <Grid size={14} />
-                </button>
-              </HelpTooltip>
-            </MorphSlot>
-
-            {/* Layers Side-Card Toggle (Flow, Stage 1, Block MHSA) */}
-            <MorphSlot visible={showLayers} maxWidthPx={36}>
-              <HelpTooltip
-                title="Toggle Side Inspector Card"
-                body={showOverlays ? 'Hide floating telemetry card.' : 'Show floating telemetry card.'}
-                align="center"
-                placement="top"
-              >
-                <button
-                  id="layer-overlay-btn"
-                  type="button"
-                  className={`dock-tool-btn ${showOverlays ? 'active' : ''}`}
-                  onClick={() => setShowOverlays((v) => !v)}
-                  aria-pressed={showOverlays}
-                  aria-label="Toggle layer overlays"
-                >
-                  <Layers size={14} />
-                </button>
-              </HelpTooltip>
-            </MorphSlot>
-
-            {/* Diamond +10ms Fine Mel Step (Flow & Stage 1) */}
-            <MorphSlot visible={showDiamond} maxWidthPx={36}>
-              <HelpTooltip
-                title="Fine Step (+10ms Mel)"
-                body="Advance playhead by exactly 10ms (one Log-Mel frame)."
-                align="center"
-                placement="top"
-              >
-                <button
-                  id="dock-fine-step"
-                  type="button"
-                  className="dock-tool-btn"
-                  disabled={!hasAudio}
-                  onClick={() => stepFrame(1, '10ms')}
-                  aria-label="Fine step 10ms"
-                >
-                  <Diamond size={13} />
-                </button>
-              </HelpTooltip>
-            </MorphSlot>
-
-            {/* Cogwheel Reset View (Flow, Stage 1, Block MHSA) */}
-            <MorphSlot visible={showCog} maxWidthPx={36}>
-              <HelpTooltip
-                title="Reset Layout & View"
-                body="Reset zoom to 1:1, re-enable 40ms grid snap, and show the side inspector card."
-                align="center"
-                placement="top"
-              >
-                <button
-                  id="dock-reset-view"
-                  type="button"
-                  className="dock-tool-btn"
-                  onClick={handleResetView}
-                  aria-label="Reset view settings"
-                >
-                  <Settings size={14} />
-                </button>
-              </HelpTooltip>
-            </MorphSlot>
+        {/* 4. Dynamic Zoom Ratio Slot (ONLY expands when zoomed > 1:1 on Flow/Stage 1) */}
+        <MorphSlot visible={showZoomPill} maxWidthPx={108}>
+          <div className="dock-inline-group">
+            <button
+              id="dock-zoom-out"
+              type="button"
+              className="dock-tool-btn"
+              onClick={() => setZoomLevel(zoomLevel === 2 ? 1.1 : 1)}
+              aria-label="Zoom out"
+            >
+              <ZoomOut size={13} />
+            </button>
+            <button
+              id="dock-zoom-ratio"
+              type="button"
+              className="dock-ratio-pill active"
+              onClick={cycleZoomLevel}
+              aria-label="Cycle zoom ratio"
+            >
+              {zoomLabel}
+            </button>
+            <button
+              id="dock-zoom-in"
+              type="button"
+              className="dock-tool-btn"
+              onClick={() => setZoomLevel(2)}
+              aria-label="Zoom in"
+            >
+              <ZoomIn size={13} />
+            </button>
           </div>
         </MorphSlot>
 
-        {/* 4. Right Utilities: Download JSON + Hamburger Menu */}
-        <div className="dock-end-group">
+        {/* 5. Dynamic Reset Layout Pill (ONLY expands when zoom/grid/overlays were modified) */}
+        <MorphSlot visible={isLayoutModified} maxWidthPx={86}>
+          <button
+            id="dock-reset-view"
+            type="button"
+            className="dock-reset-pill"
+            onClick={handleResetView}
+            aria-label="Reset layout"
+          >
+            <RotateCcw size={11} />
+            <span>Reset</span>
+          </button>
+        </MorphSlot>
+
+        {/* 6. Compact Timecode */}
+        <HelpTooltip
+          title="Timecode"
+          body={`Mel Frame #${activeMelFrame} · Duration ${formatTimecode(duration)}`}
+          align="center"
+          placement="top"
+        >
+          <output id="transport-timecode" className="transport-timecode compact-tc" aria-live="off">
+            {formatTimecode(currentTime)}
+          </output>
+        </HelpTooltip>
+
+        {/* 7. Hamburger Menu (holds Zoom, Speed, Loop, Grid, Layers, Download, Clear) */}
+        <div className="dock-menu-wrap">
           <HelpTooltip
-            title="Download Telemetry JSON"
-            body="Export active frame RMS dB, audio metadata, and live 13-head ONNX scores as JSON."
+            title="More Controls"
+            body="Zoom, playback speed, loop, grid snap, side card, export JSON, and clear audio."
             align="right"
             placement="top"
           >
             <button
-              id="export-tensors-btn"
+              id="dock-hamburger-btn"
               type="button"
-              className="dock-tool-btn"
-              disabled={!hasAudio}
-              onClick={exportTelemetryJson}
-              aria-label="Export telemetry JSON"
+              className={`dock-tool-btn ${dockMenuOpen ? 'active' : ''}`}
+              onClick={() => setDockMenuOpen((v) => !v)}
+              aria-expanded={dockMenuOpen}
+              aria-label="Open dock menu"
             >
-              <Download size={14} />
+              <Menu size={14} />
             </button>
           </HelpTooltip>
 
-          <div className="dock-menu-wrap">
-            <HelpTooltip
-              title="Dock Menu"
-              body="Open quick actions: clear audio buffer, reset view, or inspect current status."
-              align="right"
-              placement="top"
-            >
-              <button
-                id="dock-hamburger-btn"
-                type="button"
-                className={`dock-tool-btn ${dockMenuOpen ? 'active' : ''}`}
-                onClick={() => setDockMenuOpen((v) => !v)}
-                aria-expanded={dockMenuOpen}
-                aria-label="Open dock menu"
-              >
-                <Menu size={14} />
-              </button>
-            </HelpTooltip>
-
-            {dockMenuOpen && (
-              <div className="dock-up-popover" role="dialog" aria-label="Control Dock Menu">
-                <div className="dock-up-head">
-                  <strong>Control Dock</strong>
-                  <span className="mono-tabular">{activeTab}</span>
-                </div>
-                {statusMessage && <p className="dock-up-status">{statusMessage}</p>}
-                <button
-                  type="button"
-                  className="view-toggle-row"
-                  onClick={() => {
-                    handleResetView();
-                    setDockMenuOpen(false);
-                  }}
-                >
-                  <span className="view-toggle-left">
-                    <Settings size={13} />
-                    <span>Reset View Layout</span>
-                  </span>
-                </button>
-                <button
-                  id="clear-audio-btn"
-                  type="button"
-                  className="view-toggle-row"
-                  disabled={!hasAudio}
-                  onClick={() => {
-                    clearAudio();
-                    setDockMenuOpen(false);
-                  }}
-                >
-                  <span className="view-toggle-left">
-                    <Trash2 size={13} />
-                    <span>Clear Audio Buffer</span>
-                  </span>
-                </button>
+          {dockMenuOpen && (
+            <div className="dock-up-popover" role="dialog" aria-label="Control Dock Menu">
+              <div className="dock-up-head">
+                <strong>Controls &amp; View</strong>
+                <span className="mono-tabular">{formatTimecode(duration)}</span>
               </div>
-            )}
-          </div>
+              {statusMessage && <p className="dock-up-status">{statusMessage}</p>}
+
+              <div className="dock-menu-row">
+                <span>Speed</span>
+                <div className="dock-mini-seg">
+                  {([0.5, 1, 2] as PlaybackRate[]).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      className={playbackRate === r ? 'active' : ''}
+                      onClick={() => setPlaybackRate(r)}
+                    >
+                      {r}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(activeTab === 'end-to-end' || activeTab === 'stage1-subsampling') && (
+                <div className="dock-menu-row">
+                  <span>Zoom</span>
+                  <div className="dock-mini-seg">
+                    {([1, 1.1, 2] as const).map((z) => (
+                      <button
+                        key={z}
+                        type="button"
+                        className={zoomLevel === z ? 'active' : ''}
+                        onClick={() => setZoomLevel(z)}
+                      >
+                        {z === 1 ? '1:1' : `${z}×`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className={`view-toggle-row ${loopEnabled ? 'active' : ''}`}
+                onClick={() => setLoopEnabled((v) => !v)}
+              >
+                <span className="view-toggle-left">
+                  <Repeat size={13} />
+                  <span>Loop Playback</span>
+                </span>
+                <span className="mono-tabular">{loopEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+
+              {activeTab !== 'output-ctc-lattice' && (
+                <>
+                  <button
+                    id="grid-snap-btn"
+                    type="button"
+                    className={`view-toggle-row ${gridSnap ? 'active' : ''}`}
+                    onClick={() => setGridSnap((v) => !v)}
+                  >
+                    <span className="view-toggle-left">
+                      <Grid size={13} />
+                      <span>40ms Grid Snap</span>
+                    </span>
+                    <span className="mono-tabular">{gridSnap ? 'ON' : 'OFF'}</span>
+                  </button>
+
+                  <button
+                    id="layer-overlay-btn"
+                    type="button"
+                    className={`view-toggle-row ${showOverlays ? 'active' : ''}`}
+                    onClick={() => setShowOverlays((v) => !v)}
+                  >
+                    <span className="view-toggle-left">
+                      <Layers size={13} />
+                      <span>Side Telemetry Card</span>
+                    </span>
+                    <span className="mono-tabular">{showOverlays ? 'ON' : 'OFF'}</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                id="export-tensors-btn"
+                type="button"
+                className="view-toggle-row"
+                disabled={!hasAudio}
+                onClick={() => {
+                  exportTelemetryJson();
+                  setDockMenuOpen(false);
+                }}
+              >
+                <span className="view-toggle-left">
+                  <Download size={13} />
+                  <span>Download Telemetry JSON</span>
+                </span>
+              </button>
+
+              <button
+                id="clear-audio-btn"
+                type="button"
+                className="view-toggle-row"
+                disabled={!hasAudio}
+                onClick={() => {
+                  clearAudio();
+                  setDockMenuOpen(false);
+                }}
+              >
+                <span className="view-toggle-left">
+                  <Trash2 size={13} />
+                  <span>Clear Audio</span>
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </footer>
