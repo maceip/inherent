@@ -96,6 +96,26 @@ export interface ConformerModelPayload {
   intentScores?: Record<string, number>;
 }
 
+export interface IntentTimelinePoint {
+  timeSec: number;
+  topHead: string;
+  topScore: number;
+  runnerUpHead: string;
+  runnerUpScore: number;
+  isInteresting: number;
+  matchedHeads: string[];
+}
+
+export interface WordLatticeNode {
+  id: string;
+  word: string;
+  startSec: number;
+  endSec: number;
+  confidence: number;
+  alternatives: Array<{ word: string; confidence: number }>;
+  source: 'web-speech' | 'whisper-onnx';
+}
+
 export interface ConformerTelemetryData {
   /** Raw 16kHz PCM audio samples (empty until recorded or uploaded) */
   pcmSamples: Float32Array;
@@ -116,7 +136,7 @@ export interface ConformerTelemetryData {
   subsampledFrames: Float32Array;
   encoderFrames: number;
   dModel: number;
-  /** Per-block telemetry (only populated from PyTorch telemetry JSON) */
+  /** Per-block telemetry (populated from live inherent.onnx or PyTorch telemetry JSON) */
   macaronBlocks: MacaronBlockTelemetry[];
   /** Flattened [T_enc, vocab_size] CTC probabilities (only populated from PyTorch telemetry JSON) */
   ctcSpikes: Float32Array;
@@ -129,6 +149,10 @@ export interface ConformerTelemetryData {
   bpeLattice: BpeTokenSpan[];
   /** Ranked beam hypotheses (only populated from PyTorch telemetry JSON) */
   beamHypotheses: CtcBeamHypothesis[];
+  /** Live timestamped ONNX 13-head intent branching history */
+  intentTimeline: IntentTimelinePoint[];
+  /** Real spoken word lattice from Web Speech API (mic) or Whisper ONNX (WAV/preset) */
+  wordLattice: WordLatticeNode[];
   /** Measured ONNX or model latency in ms (null if not yet run) */
   encoderLatencyMs: number | null;
   sourceMode: SourceMode;

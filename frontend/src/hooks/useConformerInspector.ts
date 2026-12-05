@@ -10,17 +10,21 @@ import {
   loadInherentOnnxModel,
   runInherentOnnxInference,
 } from '../dsp/onnxRuntime';
+import { transcribePcmWithWhisper } from '../dsp/whisperAsr';
 import type {
   LoadedOnnxRuntime,
   OnnxBackendPreference,
   OnnxRuntimeStatus,
 } from '../dsp/onnxRuntime';
+import { INHERENT_HEAD_ORDER } from '../types/conformer';
 import type {
   ConformerModelPayload,
   ConformerTelemetryData,
   DiagnosticPreset,
   InspectorTabId,
+  IntentTimelinePoint,
   PlaybackRate,
+  WordLatticeNode,
   ZoomLevel,
 } from '../types/conformer';
 
@@ -100,10 +104,14 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   const [beamWidth, setBeamWidth] = useState<number>(4);
   const [selectedHypothesisId, setSelectedHypothesisId] = useState<string>('');
 
-  // Microphone recording state
+  // Microphone recording + ASR state
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
   const [micInputLevel, setMicInputLevel] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string>('');
+  const [isWhisperRunning, setIsWhisperRunning] = useState<boolean>(false);
+  const [whisperStatus, setWhisperStatus] = useState<string>('');
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
+  const micStartTimeMsRef = useRef<number>(0);
 
   // Diagnostic preset captures loaded from ./presets/manifest.json
   const [presets, setPresets] = useState<DiagnosticPreset[]>([]);
@@ -175,6 +183,22 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
           nextPcm = null;
           onnxPendingPcmRef.current = null;
           const result = await runInherentOnnxInference(runtime, currentPcm);
+          const timeSec = Number((currentPcm.length / 16000).toFixed(2));
+          const intentOnly = INHERENT_HEAD_ORDER.slice(1)
+            .map((h) => ({ head: h, score: result.scores[h] ?? 0 }))
+            .sort((a, b) => b.score - a.score);
+          const top1 = intentOnly[0] ?? { head: 'isInteresting', score: 0 };
+          const top2 = intentOnly[1] ?? { head: 'hasTermSearchQuery', score: 0 };
+          const point: IntentTimelinePoint = {
+            timeSec,
+            topHead: top1.head,
+            topScore: top1.score,
+            runnerUpHead: top2.head,
+            runnerUpScore: top2.score,
+            isInteresting: result.scores['isInteresting'] ?? 0,
+            matchedHeads: result.matchedHeads,
+          };
+
           setOnnxStatus((prev) => ({
             ...prev,
             phase: 'ready',
@@ -185,19 +209,24 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
             thresholds: result.thresholds,
             errorMessage: null,
           }));
-          setTelemetry((prev) => ({
-            ...prev,
-            intentScores: result.scores,
-            encoderLatencyMs: result.latencyMs,
-            ...(result.layerTelemetry
-              ? {
-                  encoderFrames: result.layerTelemetry.encoderFrames,
-                  dModel: result.layerTelemetry.dModel,
-                  subsampledFrames: result.layerTelemetry.subsampledFrames,
-                  macaronBlocks: result.layerTelemetry.macaronBlocks,
-                }
-              : {}),
-          }));
+          setTelemetry((prev) => {
+            const filtered = prev.intentTimeline.filter((p) => Math.abs(p.timeSec - timeSec) >= 0.12);
+            const nextTimeline = [...filtered, point].sort((a, b) => a.timeSec - b.timeSec);
+            return {
+              ...prev,
+              intentScores: result.scores,
+              encoderLatencyMs: result.latencyMs,
+              intentTimeline: nextTimeline,
+              ...(result.layerTelemetry
+                ? {
+                    encoderFrames: result.layerTelemetry.encoderFrames,
+                    dModel: result.layerTelemetry.dModel,
+                    subsampledFrames: result.layerTelemetry.subsampledFrames,
+                    macaronBlocks: result.layerTelemetry.macaronBlocks,
+                  }
+                : {}),
+            };
+          });
           if (onnxPendingPcmRef.current) {
             nextPcm = onnxPendingPcmRef.current;
           }
@@ -408,6 +437,14 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
 
   /** Finalize active microphone recording and return the captured telemetry */
   const stopMicrophoneCapture = useCallback(async (): Promise<ConformerTelemetryData | null> => {
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.stop();
+      } catch {
+        // Ignore speech recognition stop error
+      }
+      speechRecRef.current = null;
+    }
     if (micInferTimerRef.current !== null) {
       window.clearInterval(micInferTimerRef.current);
       micInferTimerRef.current = null;
@@ -443,12 +480,17 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       return null;
     }
 
-    const nextTelemetry = buildTelemetryFromPcm(
-      merged,
-      micSampleRateRef.current,
-      'microphone',
-      'Microphone Recording',
-    );
+    // Preserve any real Web Speech API words captured during this mic session
+    const capturedWords = telemetryRef.current.wordLattice;
+    const nextTelemetry = {
+      ...buildTelemetryFromPcm(
+        merged,
+        micSampleRateRef.current,
+        'microphone',
+        'Microphone Recording',
+      ),
+      wordLattice: capturedWords,
+    };
     telemetryRef.current = nextTelemetry;
     setTelemetry(nextTelemetry);
     setActivePresetId(null);
@@ -489,10 +531,11 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     stopAudioSource();
     setIsPlaying(false);
     setCurrentTime(0);
-    // Reset scores back to idle so pressing Play replays live streaming inference from 00:00.00
+    // Reset scores & intent timeline back to idle so pressing Play replays live streaming inference
     setTelemetry((prev) => ({
       ...prev,
       intentScores: {},
+      intentTimeline: [],
       encoderLatencyMs: null,
     }));
   }, [stopAudioSource, setTelemetry]);
@@ -819,7 +862,87 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
       micProcessorRef.current = processor;
 
       setIsMicActive(true);
+      micStartTimeMsRef.current = performance.now();
       setStatusMessage('Recording live... speak now, then click Stop (or Play) to listen back');
+
+      // Start Web Speech API alongside mic capture to populate real Word Lattice + alternatives
+      const SpeechRecCtor =
+        (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+          .SpeechRecognition ||
+        (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+
+      if (SpeechRecCtor) {
+        try {
+          const rec = new SpeechRecCtor() as {
+            continuous: boolean;
+            interimResults: boolean;
+            maxAlternatives: number;
+            lang: string;
+            onresult: ((ev: { results: ArrayLike<{ length: number; [k: number]: { transcript: string; confidence: number } }> }) => void) | null;
+            onerror: (() => void) | null;
+            start: () => void;
+            stop: () => void;
+          };
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.maxAlternatives = 3;
+          rec.lang = 'en-US';
+          rec.onresult = (ev) => {
+            const elapsedSec = Math.max(0.2, (performance.now() - micStartTimeMsRef.current) / 1000);
+            const nodes: WordLatticeNode[] = [];
+            let wordIdx = 0;
+            for (let r = 0; r < ev.results.length; r++) {
+              const res = ev.results[r];
+              const primary = res[0];
+              if (!primary?.transcript) continue;
+              const words = primary.transcript.trim().split(/\s+/).filter(Boolean);
+              const altTexts: Array<{ words: string[]; conf: number }> = [];
+              for (let a = 1; a < res.length; a++) {
+                const alt = res[a];
+                if (alt?.transcript) {
+                  altTexts.push({
+                    words: alt.transcript.trim().split(/\s+/).filter(Boolean),
+                    conf: alt.confidence > 0 ? alt.confidence : 0.45,
+                  });
+                }
+              }
+              words.forEach((w, wi) => {
+                const alts: Array<{ word: string; confidence: number }> = [];
+                for (const at of altTexts) {
+                  const candidate = at.words[wi];
+                  if (candidate && candidate.toLowerCase() !== w.toLowerCase()) {
+                    alts.push({ word: candidate, confidence: Number(at.conf.toFixed(2)) });
+                  }
+                }
+                nodes.push({
+                  id: `ws-${wordIdx}`,
+                  word: w,
+                  startSec: 0,
+                  endSec: 0,
+                  confidence: primary.confidence > 0 ? Number(primary.confidence.toFixed(2)) : 0.9,
+                  alternatives: alts.slice(0, 2),
+                  source: 'web-speech',
+                });
+                wordIdx++;
+              });
+            }
+            const step = elapsedSec / Math.max(1, nodes.length);
+            const timed = nodes.map((n, idx) => ({
+              ...n,
+              startSec: Number((idx * step).toFixed(2)),
+              endSec: Number(((idx + 1) * step).toFixed(2)),
+            }));
+            setTelemetry((prev) => ({ ...prev, wordLattice: timed }));
+          };
+          rec.onerror = () => {
+            // Silently ignore if offline or unsupported; ONNX audio capture still works
+          };
+          rec.start();
+          speechRecRef.current = rec;
+        } catch {
+          speechRecRef.current = null;
+        }
+      }
 
       // Live spectrogram + ONNX updates every 700ms while recording
       micInferTimerRef.current = window.setInterval(() => {
@@ -890,6 +1013,28 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     });
   }, [setTelemetry]);
 
+  /** Run real in-browser Whisper Tiny ONNX ASR on the current audio buffer */
+  const runWhisperTranscription = useCallback(async () => {
+    const pcm = telemetryRef.current.pcmSamples;
+    const dur = telemetryRef.current.bufferDurationSec;
+    if (pcm.length === 0 || isWhisperRunning) return;
+    setIsWhisperRunning(true);
+    setWhisperStatus('Initializing Whisper ONNX...');
+    try {
+      const words = await transcribePcmWithWhisper(pcm, dur, (msg) => setWhisperStatus(msg));
+      setTelemetry((prev) => ({ ...prev, wordLattice: words }));
+      setWhisperStatus(
+        words.length > 0 ? `Transcribed ${words.length} words via Whisper ONNX` : 'No speech detected',
+      );
+    } catch (err) {
+      setWhisperStatus(
+        `Whisper ASR error: ${err instanceof Error ? err.message : 'failed to load model'}`,
+      );
+    } finally {
+      setIsWhisperRunning(false);
+    }
+  }, [isWhisperRunning, setTelemetry]);
+
   const cycleBeamWidth = useCallback(() => {
     setBeamWidth((prev) => (prev === 1 ? 4 : prev === 4 ? 8 : 1));
   }, []);
@@ -935,7 +1080,15 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
   useEffect(() => {
     return () => {
       stopAudioSource();
-      if (micInferTimerRef.current !== null) {
+      if (speechRecRef.current) {
+      try {
+        speechRecRef.current.stop();
+      } catch {
+        // Ignore speech recognition stop error
+      }
+      speechRecRef.current = null;
+    }
+    if (micInferTimerRef.current !== null) {
         window.clearInterval(micInferTimerRef.current);
       }
       if (micStreamRef.current) {
@@ -1035,6 +1188,9 @@ export function useConformerInspector(options: UseConformerInspectorOptions = {}
     toggleMicrophone,
     isMicActive,
     micInputLevel,
+    runWhisperTranscription,
+    isWhisperRunning,
+    whisperStatus,
     statusMessage,
     exportTelemetryJson,
   };

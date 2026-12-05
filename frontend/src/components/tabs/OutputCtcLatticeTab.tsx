@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { Mic, Upload } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Mic, Sparkles, Upload } from 'lucide-react';
 import type { ConformerInspectorController } from '../../hooks/useConformerInspector';
 import { INHERENT_HEAD_ORDER } from '../../types/conformer';
 import { HelpTooltip } from '../HelpTooltip';
@@ -19,28 +19,24 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
     hasAudio,
     telemetry,
     onnxStatus,
-    activeEncoderFrame,
+    currentTime,
+    duration,
     progress,
     seekToProgress,
-    seekToFrame,
-    hideBlankBaseline,
-    toggleHideBlank,
-    mergeBpeTokens,
-    splitBpeToken,
     exportTelemetryJson,
-    searchQuery,
     toggleMicrophone,
     isMicActive,
     loadWavFile,
+    runWhisperTranscription,
+    isWhisperRunning,
+    whisperStatus,
   } = inspector;
 
+  const [latticeMode, setLatticeMode] = useState<'intent' | 'word'>('intent');
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
-  const queryLower = searchQuery.trim().toLowerCase();
 
   const headRows = useMemo(() => {
-    return INHERENT_HEAD_ORDER.filter((head) =>
-      queryLower ? head.toLowerCase().includes(queryLower) : true,
-    ).map((head) => {
+    return INHERENT_HEAD_ORDER.map((head) => {
       const score = telemetry.intentScores[head];
       const threshold = onnxStatus.thresholds[head] ?? 0.6;
       const hasScore = typeof score === 'number';
@@ -52,9 +48,11 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
         matched: hasScore && score >= threshold,
       };
     });
-  }, [telemetry.intentScores, onnxStatus.thresholds, queryLower]);
+  }, [telemetry.intentScores, onnxStatus.thresholds]);
 
-  const hasCtcLattice = telemetry.bpeLattice.length > 0 || telemetry.ctcPeakEmissions.length > 0;
+  const intentPoints = telemetry.intentTimeline;
+  const wordNodes = telemetry.wordLattice;
+  const safeDuration = Math.max(0.5, duration);
 
   return (
     <div className="workspace-stage light-studio ctc-lattice-stage">
@@ -70,15 +68,293 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
         }}
       />
 
-      {/* Left / Main Pane: REAL 13-Head ONNX Intent Routing Output */}
+      {/* Left / Main Pane: Dual Branching Timeline Lattice + 13-Head ONNX Grid */}
       <div className="ctc-left-pane">
         <div className="output-panel-inner">
-          <div className="lane-header">
+          {/* Branching Timeline Lattice Card (Intent Lattice | Word Lattice) */}
+          <section className="signal-lane lattice-card" aria-label="Branching Timeline Lattice">
+            <div className="lane-header">
+              <div className="lane-title-group">
+                <span className="lane-title">
+                  {latticeMode === 'intent'
+                    ? 'Live Intent-Routing Branch Lattice'
+                    : 'Spoken Word Branch Lattice (ASR)'}
+                </span>
+                <HelpTooltip
+                  title={latticeMode === 'intent' ? 'Real Intent-Routing Lattice' : 'Real Word Lattice'}
+                  body={
+                    latticeMode === 'intent'
+                      ? 'Plots the #1 winning intent head (top path) and #2 competing runner-up branch (bottom dashed path) computed live by inherent.onnx as the audio plays.'
+                      : 'Captures real spoken words and competing alternatives via Web Speech API during Mic recording, or runs real Whisper Tiny ONNX on any preset/WAV.'
+                  }
+                  align="left"
+                />
+              </div>
+
+              <div className="lattice-mode-controls">
+                <div className="lattice-mode-seg" role="tablist" aria-label="Lattice View Mode">
+                  <button
+                    id="lattice-mode-intent"
+                    type="button"
+                    role="tab"
+                    aria-selected={latticeMode === 'intent'}
+                    className={latticeMode === 'intent' ? 'active' : ''}
+                    onClick={() => setLatticeMode('intent')}
+                  >
+                    Intent Lattice
+                  </button>
+                  <button
+                    id="lattice-mode-word"
+                    type="button"
+                    role="tab"
+                    aria-selected={latticeMode === 'word'}
+                    className={latticeMode === 'word' ? 'active' : ''}
+                    onClick={() => setLatticeMode('word')}
+                  >
+                    Word Lattice
+                  </button>
+                </div>
+
+                {latticeMode === 'word' && hasAudio && (
+                  <button
+                    id="run-whisper-btn"
+                    type="button"
+                    className="whisper-run-btn"
+                    disabled={isWhisperRunning}
+                    onClick={() => void runWhisperTranscription()}
+                  >
+                    <Sparkles size={12} />
+                    <span>{isWhisperRunning ? 'Transcribing...' : 'Run Whisper ASR'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {latticeMode === 'word' && whisperStatus && (
+              <div className="whisper-status-line mono-tabular">{whisperStatus}</div>
+            )}
+
+            <div className="branch-lattice-viewport">
+              {hasAudio && (
+                <PlayheadScrubber
+                  progress={progress}
+                  onSeek={seekToProgress}
+                  leftInsetPx={12}
+                  rightInsetPx={12}
+                  frameLabel={`Lattice Playhead — ${currentTime.toFixed(2)}s`}
+                />
+              )}
+
+              {latticeMode === 'intent' ? (
+                intentPoints.length === 0 ? (
+                  <div className="lattice-empty-msg">
+                    Press <strong>Play</strong> (or record with <strong>Mic</strong>) to watch real{' '}
+                    <code>inherent.onnx</code> intent heads branch and compete over time.
+                  </div>
+                ) : (
+                  <svg
+                    className="branch-lattice-svg"
+                    viewBox="0 0 880 176"
+                    preserveAspectRatio="xMidYMid meet"
+                    aria-label="Live ONNX intent branching lattice"
+                  >
+                    <defs>
+                      <marker id="intentArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#4F46E5" />
+                      </marker>
+                      <marker id="altArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#94A3B8" />
+                      </marker>
+                    </defs>
+
+                    {/* Primary Backbone Line */}
+                    <line x1="30" y1="54" x2="850" y2="54" stroke="#E2E8F0" strokeWidth="2" />
+
+                    {intentPoints.map((pt, idx) => {
+                      const x = 44 + Math.min(1, pt.timeSec / safeDuration) * 784;
+                      const prevX =
+                        idx > 0
+                          ? 44 + Math.min(1, intentPoints[idx - 1].timeSec / safeDuration) * 784
+                          : 30;
+                      const thresh = onnxStatus.thresholds[pt.topHead] ?? 0.65;
+                      const hit = pt.topScore >= thresh;
+                      const label = compactHeadName(pt.topHead);
+                      const altLabel = compactHeadName(pt.runnerUpHead);
+                      const altX = Math.min(832, x + 28);
+
+                      return (
+                        <g
+                          key={`ipt-${pt.timeSec}-${idx}`}
+                          className="lattice-node-group"
+                          onClick={() => seekToProgress(pt.timeSec / safeDuration)}
+                        >
+                          {/* Primary forward transition */}
+                          {idx > 0 && (
+                            <line
+                              x1={prevX + 18}
+                              y1="54"
+                              x2={Math.max(prevX + 20, x - 18)}
+                              y2="54"
+                              stroke={hit ? '#10B981' : '#4F46E5'}
+                              strokeWidth="2.2"
+                              markerEnd="url(#intentArrow)"
+                            />
+                          )}
+
+                          {/* Competing runner-up downward branch */}
+                          <path
+                            d={`M ${x} 66 Q ${x + 12} 102 ${altX} 120`}
+                            fill="none"
+                            stroke="#94A3B8"
+                            strokeWidth="1.5"
+                            strokeDasharray="4 3"
+                            markerEnd="url(#altArrow)"
+                          />
+
+                          {/* Primary winning intent pill */}
+                          <rect
+                            x={x - 42}
+                            y="36"
+                            width="84"
+                            height="32"
+                            rx="8"
+                            fill={hit ? '#ECFDF5' : '#EEF2FF'}
+                            stroke={hit ? '#10B981' : '#6366F1'}
+                            strokeWidth="1.6"
+                          />
+                          <text x={x} y="50" textAnchor="middle" className="lattice-node-title">
+                            {label.slice(0, 11)}
+                          </text>
+                          <text
+                            x={x}
+                            y="63"
+                            textAnchor="middle"
+                            className={`lattice-node-prob ${hit ? 'hit' : ''}`}
+                          >
+                            {pt.topScore.toFixed(2)} · {pt.timeSec.toFixed(1)}s
+                          </text>
+
+                          {/* Competing runner-up pill */}
+                          <rect
+                            x={altX - 38}
+                            y="122"
+                            width="76"
+                            height="28"
+                            rx="7"
+                            fill="#F8FAFC"
+                            stroke="#CBD5E1"
+                            strokeWidth="1.2"
+                          />
+                          <text x={altX} y="134" textAnchor="middle" className="lattice-alt-title">
+                            {altLabel.slice(0, 10)}
+                          </text>
+                          <text x={altX} y="145" textAnchor="middle" className="lattice-alt-prob">
+                            {pt.runnerUpScore.toFixed(2)}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+                )
+              ) : wordNodes.length === 0 ? (
+                <div className="lattice-empty-msg">
+                  Record with <strong>Mic</strong> for live Web Speech words + competing branches, or click{' '}
+                  <strong>Run Whisper ASR</strong> above to transcribe the loaded WAV in-browser.
+                </div>
+              ) : (
+                <svg
+                  className="branch-lattice-svg"
+                  viewBox="0 0 880 176"
+                  preserveAspectRatio="xMidYMid meet"
+                  aria-label="Spoken word branching lattice"
+                >
+                  <defs>
+                    <marker id="wordArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                      <path d="M 0 1 L 10 5 L 0 9 z" fill="#10B981" />
+                    </marker>
+                  </defs>
+                  <line x1="24" y1="56" x2="856" y2="56" stroke="#E2E8F0" strokeWidth="2" />
+
+                  {wordNodes.slice(0, 12).map((wn, idx, arr) => {
+                    const x = 48 + (idx / Math.max(1, arr.length - 1)) * 784;
+                    const prevX = idx > 0 ? 48 + ((idx - 1) / Math.max(1, arr.length - 1)) * 784 : 24;
+                    const isCurrent = currentTime >= wn.startSec && currentTime <= wn.endSec;
+                    const alt = wn.alternatives[0];
+
+                    return (
+                      <g
+                        key={wn.id}
+                        className="lattice-node-group"
+                        onClick={() => seekToProgress(wn.startSec / safeDuration)}
+                      >
+                        {idx > 0 && (
+                          <line
+                            x1={prevX + 26}
+                            y1="56"
+                            x2={Math.max(prevX + 28, x - 26)}
+                            y2="56"
+                            stroke="#10B981"
+                            strokeWidth="1.8"
+                            markerEnd="url(#wordArrow)"
+                          />
+                        )}
+
+                        <rect
+                          x={x - 32}
+                          y="38"
+                          width="64"
+                          height="34"
+                          rx="8"
+                          fill={isCurrent ? '#D1FAE5' : '#ECFDF5'}
+                          stroke={isCurrent ? '#059669' : '#34D399'}
+                          strokeWidth={isCurrent ? '2' : '1.4'}
+                        />
+                        <text x={x} y="53" textAnchor="middle" className="lattice-node-title">
+                          {wn.word.slice(0, 9)}
+                        </text>
+                        <text x={x} y="66" textAnchor="middle" className="lattice-node-prob hit">
+                          {wn.startSec.toFixed(1)}s
+                        </text>
+
+                        {alt && (
+                          <>
+                            <path
+                              d={`M ${x} 72 Q ${x + 8} 102 ${x + 14} 120`}
+                              fill="none"
+                              stroke="#6366F1"
+                              strokeWidth="1.4"
+                              strokeDasharray="3 3"
+                            />
+                            <rect
+                              x={x - 16}
+                              y="122"
+                              width="60"
+                              height="26"
+                              rx="6"
+                              fill="#EEF2FF"
+                              stroke="#818CF8"
+                              strokeWidth="1.1"
+                            />
+                            <text x={x + 14} y="138" textAnchor="middle" className="lattice-alt-title">
+                              {alt.word.slice(0, 8)} ({alt.confidence.toFixed(2)})
+                            </text>
+                          </>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              )}
+            </div>
+          </section>
+
+          {/* 13-Head ONNX Intent Routing Output Grid */}
+          <div className="lane-header" style={{ marginTop: 14 }}>
             <div className="lane-title-group">
               <span className="lane-title">ONNX 13-Head Intent Routing Output</span>
               <HelpTooltip
                 title="Real Inherent ONNX Output"
-                body="Shows the actual sigmoid probabilities produced by inherent.onnx on your recorded or uploaded audio compared against each head's activation threshold."
+                body="Live sigmoid probabilities from inherent.onnx compared against each head's activation threshold."
                 align="left"
               />
             </div>
@@ -90,11 +366,8 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
 
           {!hasAudio ? (
             <div className="output-empty-card">
-              <h3>No Audio Analyzed Yet</h3>
-              <p>
-                Record speech with your microphone or upload a WAV file to run{' '}
-                <code>inherent.onnx</code> locally and view real 13-head intent scores.
-              </p>
+              <h3>No Audio Loaded</h3>
+              <p>Record with your mic or upload a WAV file to run live 13-head ONNX inference.</p>
               <div className="empty-actions">
                 <button
                   type="button"
@@ -110,7 +383,7 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload size={14} />
-                  <span>Upload WAV / JSON</span>
+                  <span>Upload WAV</span>
                 </button>
               </div>
             </div>
@@ -145,69 +418,13 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
               ))}
             </div>
           )}
-
-          {/* Optional Real CTC / BPE Lattice ONLY when uploaded from PyTorch telemetry JSON */}
-          {hasCtcLattice && (
-            <div className="ctc-canvas-body" style={{ marginTop: 14 }}>
-              <PlayheadScrubber
-                progress={progress}
-                onSeek={seekToProgress}
-                leftInsetPx={12}
-                rightInsetPx={12}
-                frameLabel={`CTC Lattice Playhead — Frame ${activeEncoderFrame}`}
-              />
-              <div className="ctc-primary-tokens-row" role="list" aria-label="Loaded BPE subword tokens">
-                {telemetry.bpeLattice.map((tok) => {
-                  const isActive =
-                    activeEncoderFrame >= tok.startFrame && activeEncoderFrame <= tok.endFrame;
-                  return (
-                    <button
-                      key={tok.id}
-                      type="button"
-                      role="listitem"
-                      className={`bpe-green-pill ${isActive ? 'active' : ''}`}
-                      onClick={() => seekToFrame(tok.peakFrame)}
-                      title={`${tok.token} · Frames ${tok.startFrame}..${tok.endFrame} · p=${tok.confidence.toFixed(2)}`}
-                    >
-                      {tok.token}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="ctc-bottom-actions">
-                <button type="button" className="ctc-action-pill" onClick={mergeBpeTokens}>
-                  Merge BPE
-                </button>
-                <button type="button" className="ctc-action-pill" onClick={splitBpeToken}>
-                  Split BPE
-                </button>
-                <button
-                  type="button"
-                  className={`ctc-action-pill ${hideBlankBaseline ? 'active' : ''}`}
-                  onClick={toggleHideBlank}
-                >
-                  {hideBlankBaseline ? 'Show Blank' : 'Hide Blank'}
-                </button>
-                <button type="button" className="ctc-action-pill" onClick={exportTelemetryJson}>
-                  Export JSON
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
-      {/* Right Sidebar: Model Summary & Telemetry JSON Info */}
+      {/* Right Sidebar: Inference Summary */}
       <aside className="ctc-right-sidebar" aria-label="Inference Summary">
         <div className="ctc-sidebar-header">
-          <div className="lane-title-group">
-            <h2 className="ctc-sidebar-title">INFERENCE SUMMARY</h2>
-            <HelpTooltip
-              title="Model & Audio Summary"
-              body="Displays the active audio source, ONNX execution provider, matched intent heads, and export button."
-              align="right"
-            />
-          </div>
+          <h2 className="ctc-sidebar-title">INFERENCE SUMMARY</h2>
           <span className="ctc-sidebar-sub mono-tabular">
             {hasAudio ? `${onnxStatus.matchedHeads.length} / 13` : '0 / 13'}
           </span>
@@ -229,16 +446,12 @@ export const OutputCtcLatticeTab: React.FC<OutputCtcLatticeTabProps> = ({ inspec
             <code className="mono-tabular">{onnxStatus.provider}</code>
           </div>
           <div className="summary-meta-row">
-            <span>Model Backbone</span>
-            <code className="mono-tabular">{onnxStatus.backbone}</code>
+            <span>Intent Snapshots</span>
+            <code className="mono-tabular">{intentPoints.length} frames</code>
           </div>
           <div className="summary-meta-row">
-            <span>CTC / BPE Tokens</span>
-            <code className="mono-tabular">
-              {telemetry.bpeLattice.length > 0
-                ? `${telemetry.bpeLattice.length} loaded`
-                : 'Not in ONNX output'}
-            </code>
+            <span>ASR Words</span>
+            <code className="mono-tabular">{wordNodes.length} words</code>
           </div>
         </div>
 
